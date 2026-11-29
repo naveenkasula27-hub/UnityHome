@@ -10,6 +10,11 @@ test('readiness remains unavailable until MongoDB is connected',async()=>{const 
 test('anonymous visitors cannot access staff data or create leads',async()=>{assert.equal((await fetch(base+'/api/state?view=staff')).status,401);assert.equal((await fetch(base+'/api/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'lead',data:{}})})).status,401)});
 test('public catalog fallback does not expose agency customer data',async()=>{const r=await fetch(base+'/api/state?view=buyer');assert.equal(r.status,200);const d=await r.json();assert.equal(d.identity,null);assert(d.records.every(x=>x.kind==='settings'))});
 test('cross-origin cookie writes are blocked',async()=>{const r=await fetch(base+'/api/auth/logout',{method:'POST',headers:{Origin:'https://untrusted.example'}});assert.equal(r.status,403)});
+
+test('automation activity and scheduler routes reject unauthenticated callers',async()=>{
+ assert.equal((await fetch(base+'/api/automation')).status,401);
+ for(const path of ['/api/automation/dispatch','/api/automation/authorize','/api/automation/receipts'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+});
 test('malformed JSON is rejected and API routes do not fall through to the SPA',async()=>{const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});assert.equal(r.status,400);assert.equal((await fetch(base+'/api/does-not-exist')).status,404)});
 
 test('serverless API waits for database preparation, while health stays available', async () => {

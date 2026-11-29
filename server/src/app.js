@@ -10,6 +10,7 @@ import {databaseStatus} from './config/database.js';
 import authRoutes from './routes/auth.js';
 import stateRoutes from './routes/state.js';
 import assistantRoutes from './routes/assistant.js';
+import automationRoutes from './routes/automation.js';
 export function createApp({prepareDatabase=null,serveClient=true,trustProxy=false}={}){
  const app=express();app.disable('x-powered-by');if(trustProxy!==false)app.set('trust proxy',trustProxy);
  app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com'],imgSrc:["'self'",'data:','blob:'],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:config.nodeEnv==='production'?[]:null}}}));
@@ -20,7 +21,7 @@ export function createApp({prepareDatabase=null,serveClient=true,trustProxy=fals
  if(prepareDatabase)app.use('/api',async(req,res,next)=>{try{if(req.path!=='/health')await prepareDatabase();next()}catch(error){next(error)}});
  app.get('/api/health',(req,res)=>res.json({service:'unityhome-api',status:'online',database:databaseStatus(),automationEnabled:config.automationEnabled}));
  app.get('/api/ready',(req,res)=>res.status(databaseStatus().ready?200:503).json({ready:databaseStatus().ready}));
- app.use('/api/auth',authRoutes);app.use('/api/state',stateRoutes);app.use('/api/assistant',assistantRoutes);
+ app.use('/api/auth',authRoutes);app.use('/api/state',stateRoutes);app.use('/api/assistant',assistantRoutes);app.use('/api/automation',automationRoutes);
  app.use('/api',(req,res)=>res.status(404).json({error:'API route not found.'}));
  const clientDist=fileURLToPath(new URL('../../client/dist/',import.meta.url));
  if(serveClient&&existsSync(clientDist)){app.use(express.static(clientDist));app.use((req,res,next)=>{if(req.method==='GET'&&req.accepts('html'))return res.sendFile(clientDist+'index.html');next()})}

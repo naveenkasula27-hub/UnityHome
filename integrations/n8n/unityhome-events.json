@@ -1,0 +1,580 @@
+{
+  "name": "UnityHome \u2014 approved templates and email adapter",
+  "nodes": [
+    {
+      "id": "bf81bddf-3634-4986-ad16-2a07f67f44ec",
+      "name": "UnityHome Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "unityhome-events",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "1e8e20c0-6854-4382-9ffd-3744f8b53db2",
+      "name": "Claim UnityHome Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://unityhomeservice.vercel.app/api/automation/authorize",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {event_id: $('UnityHome Webhook').first().json.body.event_id} }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "b5237bcb-f789-4998-b96a-50e17bf991a6",
+      "name": "Event allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "12039f60-cc08-419a-ba53-508f49421e86",
+              "leftValue": "={{ $json.allowed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cd8f8422-d0e1-4699-bab1-39ed7895d3e9",
+      "name": "Build Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.event;\nconst definitions={new_inquiry:['real_estate_inquiry_received',4,'Inquiry received'],site_visit_scheduled:['real_estate_visit_confirmed',8,'Visit confirmed'],follow_up:['real_estate_follow_up',4,'Property follow-up']};\nconst def=definitions[e?.event_type];\nif(!e||e.source!=='unityhome'||!e.consent||!def||e.template_name!==def[0]||e.body_variables.length!==def[1])throw Error('Invalid UnityHome template contract.');\nif(e.whatsapp&&(e.whatsapp.type!=='template'||e.whatsapp.template.name!==def[0]||e.whatsapp.template.components[0].parameters.length!==def[1]))throw Error('Invalid approved template payload.');\nconst detail=e.event_type==='site_visit_scheduled'?`Your visit is confirmed for ${e.visit_time}.\\nLocation: ${e.visit_location}\\nAdvisor: ${e.advisor_name} (${e.advisor_phone})`:e.event_type==='follow_up'?'Do you have any questions about this property? Reply to this email and our team will help.':'Thank you for your inquiry. Our team will review your requirements and contact you.';\nreturn [{json:{...e,subject:`${def[2]} \u2014 ${e.business_name} \u2014 ${e.inquiry_id}`,customer_message:`Hello ${e.customer_name},\\n\\n${def[2]}: ${e.property_name}\\nReference: ${e.inquiry_id}\\n\\n${detail}\\n\\n${e.business_name}`,owner_message:`${def[2]}\\nReference: ${e.inquiry_id}\\nProperty: ${e.property_name}\\nCustomer: ${e.customer_name}\\nPhone: ${e.customer_phone}\\nEmail: ${e.customer_email||'Customer selected WhatsApp'}\\nRequirements: ${JSON.stringify(e.requirements)}\\nNotes: ${e.notes}\\nVisit: ${e.visit_time||'Not scheduled'}`,results:{}}}];"
+      }
+    },
+    {
+      "id": "21dd319d-7c7f-490c-a688-999b5918e1ef",
+      "name": "Needs WhatsApp",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b0ff9fd7-97a1-4146-b9a1-f6fa60b0b8dc",
+              "leftValue": "={{ !!$json.whatsapp }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e12f95f4-bffd-4491-a343-45a2df3f56e2",
+      "name": "Send Approved WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v23.0/1386787104521744/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.whatsapp }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "558a69fe-7b7e-4aa1-b51e-398c4347d53a",
+      "name": "WhatsApp Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const previous=$('Needs WhatsApp').first().json;\nconst response=$input.first().json;\nconst id=response.body?.messages?.[0]?.id;\nconst problem=response.body?.error;\nconst status=id?'accepted':response.statusCode>=400&&response.statusCode<500?'failed':'unknown';\nreturn [{json:{...previous,results:{...previous.results,whatsapp:{status,provider_id:id||'',error_code:problem?.code||null,error_message:String(problem?.error_data?.details||problem?.message||'').slice(0,500)}}}}];"
+      }
+    },
+    {
+      "id": "c88ad61f-2441-45c7-9592-b6e69f04e498",
+      "name": "Skip WhatsApp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        250
+      ],
+      "parameters": {
+        "jsCode": "const e=$input.first().json;return [{json:{...e,results:{...e.results,whatsapp:{status:'skipped'}}}}];"
+      }
+    },
+    {
+      "id": "d14af0d4-7e71-48a1-a27f-6ed2b123e6a1",
+      "name": "Needs Customer Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b3611f9b-db51-4e38-bc04-8f25e6763bfa",
+              "leftValue": "={{ !!$json.customer_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6713c8cd-306f-4be8-b930-bf45a8f42f50",
+      "name": "Email Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.customer_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.customer_message }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "57b4cc3b-55fb-4129-9ecb-5c949b392d0b",
+      "name": "Customer Email Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const previous=$('Needs Customer Email').first().json;const id=$input.first().json.id;return [{json:{...previous,results:{...previous.results,customer_email:{status:id?'accepted':'unknown',provider_id:id||''}}}}];"
+      }
+    },
+    {
+      "id": "8caab235-221e-4e16-b3f7-00ccaebffae9",
+      "name": "Skip Customer Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        250
+      ],
+      "parameters": {
+        "jsCode": "const e=$input.first().json;return [{json:{...e,results:{...e.results,customer_email:{status:'skipped'}}}}];"
+      }
+    },
+    {
+      "id": "e9c3d3b9-3677-4f53-a569-ce33c6351ee3",
+      "name": "Needs Owner Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b0884568-6312-4f0c-9e1a-67bf34251173",
+              "leftValue": "={{ !!$json.owner_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "57dfaee4-8abe-4560-9552-8b3505662419",
+      "name": "Email Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.owner_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.owner_message }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "81680397-1095-4c1f-bbd3-707099450d37",
+      "name": "Owner Email Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const previous=$('Needs Owner Email').first().json;const id=$input.first().json.id;return [{json:{...previous,results:{...previous.results,owner_email:{status:id?'accepted':'unknown',provider_id:id||''}}}}];"
+      }
+    },
+    {
+      "id": "26b5f4a4-48d1-4d4c-bb0e-b529bd739b70",
+      "name": "Skip Owner Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        250
+      ],
+      "parameters": {
+        "jsCode": "const e=$input.first().json;return [{json:{...e,results:{...e.results,owner_email:{status:'skipped'}}}}];"
+      }
+    },
+    {
+      "id": "1342d5d8-f99e-4378-a1c6-c8eba87130f8",
+      "name": "Return Provider Receipts",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {event_id:$json.event_id,channels:$json.results} }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d22931c-afb3-48f0-90cf-5f0f21a74cb9",
+      "name": "Reject Duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {event_id:$('UnityHome Webhook').first().json.body.event_id,channels:{},status:'not_authorized_or_duplicate'} }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "UnityHome Webhook": {
+      "main": [
+        [
+          {
+            "node": "Claim UnityHome Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim UnityHome Event": {
+      "main": [
+        [
+          {
+            "node": "Event allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event allowed?": {
+      "main": [
+        [
+          {
+            "node": "Build Messages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Messages": {
+      "main": [
+        [
+          {
+            "node": "Needs WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Send Approved WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Result": {
+      "main": [
+        [
+          {
+            "node": "Needs Customer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Needs Customer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Customer Email": {
+      "main": [
+        [
+          {
+            "node": "Email Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Customer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer Email Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Email Result": {
+      "main": [
+        [
+          {
+            "node": "Needs Owner Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Customer Email": {
+      "main": [
+        [
+          {
+            "node": "Needs Owner Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Owner Email": {
+      "main": [
+        [
+          {
+            "node": "Email Owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Owner Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Owner": {
+      "main": [
+        [
+          {
+            "node": "Owner Email Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner Email Result": {
+      "main": [
+        [
+          {
+            "node": "Return Provider Receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Owner Email": {
+      "main": [
+        [
+          {
+            "node": "Return Provider Receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

@@ -67,3 +67,7 @@ Atlas DNS troubleshooting: optional `DNS_SERVERS=1.1.1.1,8.8.8.8` in `server/.en
 ## Vercel deployment
 
 The root `vercel.json` deploys the client and Express API as two services on one Vercel project and domain. See [DEPLOYMENT.md](DEPLOYMENT.md) for environment variables, Atlas access, push commands and post-deployment checks. This configuration has not itself deployed the website.
+
+## n8n integration
+
+The authenticated event adapter, test-recipient gate, durable follow-up queue and message activity panel are prepared. See [integrations/n8n/README.md](integrations/n8n/README.md) for the inactive n8n imports, template verification and private configuration. The legacy multi-product engine remains unchanged. Live messaging has not been verified by this implementation task. Provider acceptance is tracked; actual delivery/read receipts remain separate.
