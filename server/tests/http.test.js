@@ -2,6 +2,10 @@ import test,{after,before} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createApp} from '../src/app.js';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import {User,Agency} from '../src/models/index.js';
+import {mock} from 'node:test';
 let server,base;
 before(async()=>{server=createApp().listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port});
 after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve))});
@@ -13,7 +17,22 @@ test('cross-origin cookie writes are blocked',async()=>{const r=await fetch(base
 
 test('automation activity and scheduler routes reject unauthenticated callers',async()=>{
  assert.equal((await fetch(base+'/api/automation')).status,401);
+ assert.equal((await fetch(base+'/api/automation/check',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
  for(const path of ['/api/automation/dispatch','/api/automation/authorize','/api/automation/receipts'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+});
+
+test('signed-in buyers cannot read the agency dashboard or run owner connection checks',async()=>{
+ const originalState=mongoose.connection.readyState;
+ try{
+  mongoose.connection.readyState=1;
+  mock.method(jwt,'verify',()=>({sub:'buyer'}));
+  mock.method(User,'findById',async()=>({_id:'buyer',role:'buyer',agency:null}));
+  mock.method(Agency,'findOne',()=>({sort:async()=>({_id:'agency'})}));
+  const headers={Cookie:'unityhome_session=test-token'};
+  const response=await fetch(base+'/api/state?view=staff',{headers});
+  assert.equal(response.status,403);assert.equal((await response.json()).records,undefined);
+  assert.equal((await fetch(base+'/api/automation/check',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}'})).status,403);
+ }finally{mock.restoreAll();mongoose.connection.readyState=originalState;}
 });
 test('malformed JSON is rejected and API routes do not fall through to the SPA',async()=>{const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});assert.equal(r.status,400);assert.equal((await fetch(base+'/api/does-not-exist')).status,404)});
 

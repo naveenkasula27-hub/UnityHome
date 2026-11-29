@@ -6,6 +6,7 @@ import {optionalAuth, requireAuth, requireStaff, requireManager, requireDatabase
 import {automationConfig, publicAutomationStatus, deliveryPayload, eligibleForEvent} from '../automation/contract.js';
 import {dispatchDue, dispatchOne} from '../automation/outbox.js';
 import {recordStatuses} from '../automation/delivery.js';
+import {checkEngineConnection} from '../automation/check.js';
 const router = Router();
 
 function authorizeWorker(req,res,next) {
@@ -31,6 +32,7 @@ router.post('/authorize', authorizeWorker, requireDatabase, async (req,res) => {
 });
 
 router.use(optionalAuth, requireAuth, requireStaff, requireDatabase);
+router.post('/check', requireManager, async (req,res) => res.json(await checkEngineConnection(automationConfig())));
 router.get('/', requireManager, async (req,res) => {
   const events = await AutomationEvent.find({agency: req.user.agency}).sort({createdAt: -1}).limit(30).lean();
   res.json({settings: publicAutomationStatus(), events: events.map(event => ({id: String(event._id), eventType: event.eventType,

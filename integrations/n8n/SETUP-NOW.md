@@ -60,3 +60,17 @@ The owner activity panel can then show actual sent/delivered/read/failed statuse
 - AI answers use inventory facts when the optional API credential is configured, and fall back cleanly otherwise.
 
 Passing local tests or publishing n8n without completing these checks does not establish that the whole product is connected.
+
+## Troubleshoot before creating another inquiry
+
+A buyer account can submit inquiries but cannot open the sales dashboard. Sign in with the existing agency owner/team account to inspect the workspace. The client clears stale staff records and shows an access explanation when authorization fails; it does not change a buyer's role.
+
+In the owner workspace, open Activity & delivery (or Brand & integrations > Message activity) and select **Check connection without sending**. This sends only a diagnostic marker, deliberately not a valid event ID, through the published webhook. The Claim node must deny it and route it to Reject Duplicate. No customer, property or inquiry data is included and no message should be sent.
+
+- HTTP 401/403: check the shared Header Auth credential and published webhook. The Vercel secret is the raw random value; the n8n credential header is `Authorization: Bearer <that value>`. Such an early rejection may not create an execution entry.
+- HTTP 404: check the Production URL and workflow publication.
+- HTTP 5xx: check the n8n workflow, particularly Claim UnityHome Event and its credential.
+- Unexpected JSON/HTML: check the workflow's response mode and Reject Duplicate response.
+- Successful diagnostic: webhook authentication and the safe claim/reject path worked; this does not yet verify Gmail/WhatsApp sending.
+
+Do not retry existing Unknown events or create repeated inquiries while diagnosing the connection. After rotating a shared secret in Vercel/n8n, older local environment snapshots may be stale; do not re-import an old snapshot over the newly rotated production secret.
