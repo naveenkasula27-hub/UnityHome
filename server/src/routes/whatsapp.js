@@ -38,23 +38,39 @@ router.post('/signup/start',requireManager,limited,async(req,res)=>{
  res.json({nonce});
 });
 router.post('/signup/finish',requireManager,limited,async(req,res)=>{
+ let stage='claim';
+ try{
  const platform=platformConfig();if(!platform.ready)return res.status(503).json({error:'Platform setup is incomplete.'});
  const {nonce,code,wabaId,phoneNumberId,pin}=req.body;
  if(typeof nonce!=='string'||nonce.length!==64||typeof code!=='string'||code.length>4096)return res.status(400).json({error:'Restart the WhatsApp connection flow.'});
  const pending=await WhatsAppConnection.findOneAndUpdate({agency:req.user.agency,signupNonce:hash(nonce),signupExpiresAt:{$gt:new Date()}},{$set:{signupAttemptId:hash(nonce)},$unset:{signupNonce:1,signupExpiresAt:1}});
  if(!pending)return res.status(409).json({error:'This connection attempt expired or was already used. Start again.'});
+ stage='token_exchange';
  const exchange=await graph('oauth/access_token',{query:{client_id:platform.appId,client_secret:process.env.WHATSAPP_WEBHOOK_APP_SECRET,code}});
  const token=exchange.access_token;if(typeof token!=='string'||token.length<40)throw Object.assign(Error('Meta did not return a usable business token.'),{status:502});
+ stage='account_access';
  const assets=await verifyAssets(token,String(wabaId),String(phoneNumberId));
+ stage='ownership_check';
  const other=await WhatsAppConnection.exists({phoneNumberId,agency:{$ne:req.user.agency}});if(other)return res.status(409).json({error:'This business number already belongs to another agency connection.'});
  if(assets.number.status!=='CONNECTED'){
   if(!/^\d{6}$/.test(pin||''))return res.status(400).json({error:'A six-digit registration PIN is needed for this new Cloud API number. Start again with a PIN.'});
+  stage='phone_registration';
   await graph(phoneNumberId+'/register',{token,body:{messaging_product:'whatsapp',pin}});
  }
+ stage='webhook_subscription';
  await graph(wabaId+'/subscribed_apps',{token,body:{}});
+ stage='save_connection';
  const connection=await WhatsAppConnection.findOneAndUpdate({agency:req.user.agency,signupAttemptId:hash(nonce)},{$set:{wabaId,phoneNumberId,displayPhone:assets.number.display_phone_number||'',businessName:assets.number.verified_name||'',token:encryptToken(token,req.user.agency),status:'connected',templates:assets.templates,language:assets.language,connectedAt:new Date(),lastError:'',...(exchange.expires_in?{tokenExpiresAt:new Date(Date.now()+exchange.expires_in*1000)}:{})},$unset:{signupAttemptId:1,...(!exchange.expires_in?{tokenExpiresAt:1}:{})}},{returnDocument:'after'});
  if(!connection)return res.status(409).json({error:'This connection attempt was cancelled or replaced. Start again.'});
  res.json({connection:publicConnection(connection)});
+ }catch(error){
+  const stages={claim:'checking the signup attempt',token_exchange:'exchanging the Meta authorization code',account_access:'checking WhatsApp account access and templates',ownership_check:'checking number ownership',phone_registration:'registering the phone number',webhook_subscription:'subscribing the app to WhatsApp updates',save_connection:'saving the encrypted connection'};
+  const metaCode=Number.isSafeInteger(error.metaCode)?error.metaCode:undefined;
+  const status=error.code===11000?409:Math.max(400,Math.min(599,Number(error.status)||500));
+  // Never return or log raw provider errors: they may contain codes or credentials.
+  console.error('[whatsapp-signup]',stage,metaCode===undefined?'internal':('meta-code-'+metaCode));
+  return res.status(status).json({error:'WhatsApp setup failed while '+stages[stage]+(metaCode===undefined?'.':(' (Meta code '+metaCode+').'))+' The connection is not confirmed. Share this step and code with your administrator before retrying.',stage,...(metaCode===undefined?{}:{metaCode})});
+ }
 });
 router.get('/conversations',async(req,res)=>{
  const leads=await Lead.find({agency:req.user.agency,...(req.user.role==='agent'?{$or:[{assignedTo:req.user._id},{assignedTo:null}]}:{})}).sort({updatedAt:-1}).limit(100).select('name phone propertyName reference stage consent updatedAt').lean();

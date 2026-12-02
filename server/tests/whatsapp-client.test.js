@@ -131,8 +131,37 @@ test('direct conversation IDs cannot be used to read a different agency conversa
 });
 function activatePlatform(){
  process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);
- for(const [key,value]of platformEnv.map((k,i)=>[k,['true','123456789','987654321','s'.repeat(32),'v'.repeat(40)][i]]))process.env[key]=value;
+ for(const [key,value]of platformEnv.map((k,i)=>[k,['true','123456789','987654321','s'.repeat(32),'v'.repeat(40),'false'][i]]))process.env[key]=value;
 }
+
+test('signup reports the failed Meta exchange step without exposing provider secrets',async()=>{
+ activatePlatform();mock.method(WhatsAppConnection,'findOneAndUpdate',async()=>({agency:'a'.repeat(24)}));
+ const originalFetch=globalThis.fetch;
+ mock.method(globalThis,'fetch',async(url,options)=>new URL(url).hostname==='graph.facebook.com'?new Response(JSON.stringify({error:{code:190,message:'private-token-and-code'}}),{status:401}):originalFetch(url,options));
+ await session('owner',async(base,headers)=>{
+  const response=await fetch(base+'/signup/finish',{method:'POST',headers,body:JSON.stringify({nonce:'n'.repeat(64),code:'private-code'})});
+  assert.equal(response.status,502);const body=await response.json();assert.equal(body.stage,'token_exchange');assert.equal(body.metaCode,190);
+  assert.match(body.error,/Meta code 190/);assert(!JSON.stringify(body).includes('private'));
+ });
+});
+
+test('signup database errors identify the save step without exposing raw error details',async()=>{
+ activatePlatform();let writes=0;
+ mock.method(WhatsAppConnection,'findOneAndUpdate',async()=>{if(++writes===1)return {};throw Error('private database connection and token')});
+ mock.method(WhatsAppConnection,'exists',async()=>false);
+ const originalFetch=globalThis.fetch;
+ mock.method(globalThis,'fetch',async(url,options)=>{
+  const parsed=new URL(url);if(parsed.hostname!=='graph.facebook.com')return originalFetch(url,options);
+  if(parsed.pathname.endsWith('/oauth/access_token'))return new Response(JSON.stringify({access_token:'t'.repeat(64)}));
+  if(parsed.pathname.endsWith('/phone_numbers'))return new Response(JSON.stringify({data:[{id:'123456789',status:'CONNECTED'}]}));
+  if(parsed.pathname.endsWith('/message_templates'))return new Response(JSON.stringify({data:[]}));
+  return new Response(JSON.stringify({success:true}));
+ });
+ await session('owner',async(base,headers)=>{
+  const response=await fetch(base+'/signup/finish',{method:'POST',headers,body:JSON.stringify({nonce:'n'.repeat(64),code:'private-code',wabaId:'987654321',phoneNumberId:'123456789'})});
+  assert.equal(response.status,500);const body=await response.json();assert.equal(body.stage,'save_connection');assert(!JSON.stringify(body).includes('private'));
+ });
+});
 test('signup exchanges the code privately, verifies ownership, subscribes the app and stores only agency-bound encrypted credentials',async()=>{
  activatePlatform();const token='private-token-'.repeat(10);let writes=0,metaCalls=0;
  mock.method(WhatsAppConnection,'findOneAndUpdate',async(q,u)=>{writes++;assert.equal(String(q.agency),'a'.repeat(24));if(writes===1){assert(q.signupNonce);return {agency:q.agency}}assert(q.signupAttemptId);assert(!u.$set.token.includes(token));return u.$set;});
