@@ -47,7 +47,7 @@ export function eventSnapshot(agency, lead, eventType) {
       throw Object.assign(new Error('Set visit date, time, location, advisor name and advisor phone before confirming.'), {status: 400});
     }
     phoneDigits(contact);
-    variables.splice(0, variables.length, lead.name, property, location, lead.date, lead.time + ' IST', lead.assigned, contact, brand);
+    variables.splice(0, variables.length, lead.name, property, location, lead.date, lead.time, lead.assigned, contact, brand);
   }
   return {schema_version: 1, source: 'unityhome', business_type: 'real_estate', event_type: eventType,
     business_name: brand, agency_id: String(agency._id), lead_id: String(lead._id), inquiry_id: lead.reference,

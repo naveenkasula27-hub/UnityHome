@@ -26,7 +26,7 @@ Confirm this exact variable order against the template bodies in Meta:
 | Event | Meta name | Positional body variables |
 | --- | --- | --- |
 | Inquiry | `real_estate_inquiry_received` | 1 customer name, 2 property name, 3 inquiry reference, 4 agency brand |
-| Confirmed visit | `real_estate_visit_confirmed` | 1 customer name, 2 property name, 3 location, 4 date, 5 time (IST), 6 advisor name, 7 advisor phone, 8 agency brand |
+| Confirmed visit | `real_estate_visit_confirmed` | 1 customer name, 2 property name, 3 location, 4 date, 5 time (HH:mm; approved template adds IST), 6 advisor name, 7 advisor phone, 8 agency brand |
 | Follow-up | `real_estate_follow_up` | 1 customer name, 2 property name, 3 inquiry reference, 4 agency brand |
 
 These payloads support positional text variables in the BODY. Templates with required media headers, named parameters or dynamic buttons need an additional mapping before use. A matching count alone does not prove the order is correct.

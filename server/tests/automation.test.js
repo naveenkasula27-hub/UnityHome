@@ -28,7 +28,7 @@ test('inquiry and follow-up map the four positional variables in order',()=>{
 });
 test('visit template requires all eight ordered variables and an advisor contact',()=>{
  const snapshot=eventSnapshot(agency,lead,'site_visit_scheduled');
- assert.deepEqual(snapshot.body_variables,['Test Buyer','Test Home','Kokapet, Hyderabad','2027-01-10','11:00 IST','Test Advisor','+919888888888','UnityHome']);
+ assert.deepEqual(snapshot.body_variables,['Test Buyer','Test Home','Kokapet, Hyderabad','2027-01-10','11:00','Test Advisor','+919888888888','UnityHome']);
  assert.throws(()=>eventSnapshot({...agency,phone:''},lead,'site_visit_scheduled'),/advisor phone/);
 });
 test('explicit language code is preserved, including en_US',()=>{
