@@ -2,10 +2,12 @@ import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypt
 import {WhatsAppConnection} from './models.js';
 import {templates} from '../automation/contract.js';
 export const clientMessagingEnabled=()=>process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED==='true';
+// Signup and inbound testing must not switch the existing automation sender.
+export const clientConnectionsEnabled=()=>process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED==='true'||clientMessagingEnabled();
 export function platformConfig(){
  const appId=process.env.WHATSAPP_PLATFORM_APP_ID||'',configId=process.env.WHATSAPP_SIGNUP_CONFIG_ID||'';
  const version=/^v\d+\.\d+$/.test(process.env.META_GRAPH_API_VERSION||'')?process.env.META_GRAPH_API_VERSION:'v27.0';
- return {appId,configId,version,ready:process.env.WHATSAPP_PLATFORM_VERIFIED==='true'&&clientMessagingEnabled()&&/^\d+$/.test(appId)&&/^\d+$/.test(configId)&&(process.env.WHATSAPP_WEBHOOK_APP_SECRET||'').length>=16&&(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN||'').length>=32&&/^[a-f0-9]{64}$/i.test(process.env.WHATSAPP_CREDENTIAL_KEY||'')};
+ return {appId,configId,version,messagingEnabled:clientMessagingEnabled(),ready:process.env.WHATSAPP_PLATFORM_VERIFIED==='true'&&clientConnectionsEnabled()&&/^\d+$/.test(appId)&&/^\d+$/.test(configId)&&(process.env.WHATSAPP_WEBHOOK_APP_SECRET||'').length>=16&&(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN||'').length>=32&&/^[a-f0-9]{64}$/i.test(process.env.WHATSAPP_CREDENTIAL_KEY||'')};
 }
 function key(){const value=process.env.WHATSAPP_CREDENTIAL_KEY||'';if(!/^[a-f0-9]{64}$/i.test(value))throw Object.assign(Error('WhatsApp platform encryption is not configured.'),{status:503});return Buffer.from(value,'hex');}
 export function encryptToken(token,agency){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key(),iv);cipher.setAAD(Buffer.from(String(agency)));return [iv.toString('hex'),cipher.update(token,'utf8','hex')+cipher.final('hex'),cipher.getAuthTag().toString('hex')].join('.');}
@@ -35,8 +37,8 @@ export function compatibleTemplate(t){
  const vars=new Set([...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m=>Number(m[1])));
  return vars.size===count&&Array.from({length:count},(_,i)=>i+1).every(n=>vars.has(n))&&!t.components.some(c=>c.type==='HEADER'&&(c.format!=='TEXT'||/\{\{/.test(c.text||''))||c.type==='BUTTONS'&&(c.buttons||[]).some(b=>/\{\{/.test(b.url||'')||b.type==='COPY_CODE'));
 }
-export async function connectedAccount(agency){
- if(!clientMessagingEnabled())return null;
+export async function connectedAccount(agency,{forSending=true}={}){
+ if(!(forSending?clientMessagingEnabled():clientConnectionsEnabled()))return null;
  const c=await WhatsAppConnection.findOne({agency,status:'connected'}).select('+token');
  if(!c)throw Object.assign(Error('Connect this agency’s WhatsApp account before sending.'),{status:409});
  return {connection:c,token:decryptToken(c.token,agency)};

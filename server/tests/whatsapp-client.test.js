@@ -7,10 +7,10 @@ import {createApp} from '../src/app.js';
 import {User,Lead} from '../src/models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../src/whatsapp/models.js';
 import {recordDirectMessage} from '../src/whatsapp/inbound.js';
-import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig} from '../src/whatsapp/provider.js';
+import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig,connectedAccount} from '../src/whatsapp/provider.js';
 const originalKey=process.env.WHATSAPP_CREDENTIAL_KEY;
 const originalEnabled=process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED,originalPhone=process.env.AUTOMATION_TEST_PHONE;
-const platformEnv=['WHATSAPP_PLATFORM_VERIFIED','WHATSAPP_PLATFORM_APP_ID','WHATSAPP_SIGNUP_CONFIG_ID','WHATSAPP_WEBHOOK_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN'];
+const platformEnv=['WHATSAPP_PLATFORM_VERIFIED','WHATSAPP_PLATFORM_APP_ID','WHATSAPP_SIGNUP_CONFIG_ID','WHATSAPP_WEBHOOK_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN','WHATSAPP_CLIENT_SIGNUP_ENABLED'];
 const originalPlatform=platformEnv.map(k=>process.env[k]);
 afterEach(()=>{mock.restoreAll();if(originalKey===undefined)delete process.env.WHATSAPP_CREDENTIAL_KEY;else process.env.WHATSAPP_CREDENTIAL_KEY=originalKey;for(const [key,value]of [['WHATSAPP_CLIENT_CONNECTIONS_ENABLED',originalEnabled],['AUTOMATION_TEST_PHONE',originalPhone],...platformEnv.map((k,i)=>[k,originalPlatform[i]])])value===undefined?delete process.env[key]:process.env[key]=value;});
 
@@ -27,6 +27,22 @@ test('public connection state never exposes credentials, nonce or app secret',()
  const state=publicConnection({status:'connected',token:'private-token',signupNonce:'private-nonce',phoneNumberId:'123'});
  assert(!JSON.stringify(state).includes('private'));
  assert(!JSON.stringify(platformConfig()).includes(process.env.WHATSAPP_WEBHOOK_APP_SECRET||'this-is-not-a-secret'));
+});
+
+test('signup-only activation allows account inspection but blocks sending credentials',async()=>{
+ process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';
+ process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
+ process.env.WHATSAPP_PLATFORM_VERIFIED='true';
+ process.env.WHATSAPP_PLATFORM_APP_ID='123456789';process.env.WHATSAPP_SIGNUP_CONFIG_ID='987654321';
+ process.env.WHATSAPP_WEBHOOK_APP_SECRET='s'.repeat(32);process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN='v'.repeat(40);
+ process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);
+ assert.equal(platformConfig().ready,true);assert.equal(platformConfig().messagingEnabled,false);
+ mock.method(WhatsAppConnection,'findOne',()=>assert.fail('Signup-only mode cannot read credentials for sending'));
+ assert.equal(await connectedAccount('agency-a'),null);
+ mock.restoreAll();
+ mock.method(WhatsAppConnection,'findOne',q=>{assert.equal(q.agency,'agency-a');return {select:async()=>({token:encryptToken('client-token','agency-a')})}});
+ assert.equal((await connectedAccount('agency-a',{forSending:false})).token,'client-token');
+ process.env.WHATSAPP_PLATFORM_VERIFIED='false';assert.equal(platformConfig().ready,false);
 });
 test('Meta errors and timeouts cannot expose raw tokens or allow automatic uncertain retries',async()=>{
  await assert.rejects(()=>graph('123/messages',{token:'private-token',fetcher:async()=>new Response(JSON.stringify({error:{code:190,message:'private-token'}}),{status:401})}),e=>e.metaCode===190&&!e.message.includes('private-token'));

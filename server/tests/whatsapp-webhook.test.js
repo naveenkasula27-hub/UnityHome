@@ -1,10 +1,11 @@
-import test from 'node:test';
+import test,{mock} from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import {once} from 'node:events';
 import {createHmac} from 'node:crypto';
 import {createWhatsAppWebhook,webhookConfig} from '../src/automation/whatsapp-webhook.js';
 import {createApp} from '../src/app.js';
+import {WhatsAppConnection} from '../src/whatsapp/models.js';
 const agency='a'.repeat(24);
 const settings={verifyToken:'v'.repeat(40),appSecret:'s'.repeat(32),accounts:[{agency,waba:'123456789',phone:'987654321'}]};
 const payload=(waba='123456789',phone='987654321')=>({object:'whatsapp_business_account',entry:[{id:waba,changes:[{field:'messages',value:{metadata:{phone_number_id:phone},statuses:[{id:'wamid.sent',status:'read',timestamp:'123'}],messages:[{id:'wamid.reply',from:'919999999999',context:{id:'wamid.sent'},text:{body:'UH-1234ABCD Help'},timestamp:'123'}]}}]}]});
@@ -25,6 +26,22 @@ test('dedicated callback challenge works independently of a database or CRM',asy
   const r=await fetch(url+query+settings.verifyToken);assert.equal(r.status,200);assert.equal(await r.text(),'1234');
   assert.equal((await fetch(url+query+'wrong')).status,403);
  });
+});
+
+test('signup-only callbacks accept signed incoming messages only for the connected agency',async()=>{
+ const keys=['WHATSAPP_CLIENT_SIGNUP_ENABLED','WHATSAPP_CLIENT_CONNECTIONS_ENABLED'],old=keys.map(k=>process.env[k]);
+ process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
+ const replies=[];
+ mock.method(WhatsAppConnection,'findOne',async q=>q.wabaId==='123456789'?{_id:'connection',agency}:null);
+ mock.method(WhatsAppConnection,'updateOne',async()=>({matchedCount:1}));
+ try{
+  await run({settings:()=>({...settings,accounts:[]}),prepareDatabase:async()=>{},reply:async(body,id)=>{replies.push(id);return {matched:true}}},async url=>{
+   const incoming=payload();delete incoming.entry[0].changes[0].value.statuses;
+   assert.equal((await post(url,incoming)).status,200);
+   incoming.entry[0].id='111111111';assert.equal((await post(url,incoming)).status,200);
+  });
+  assert.deepEqual(replies,[agency]);
+ }finally{mock.restoreAll();keys.forEach((k,i)=>old[i]===undefined?delete process.env[k]:process.env[k]=old[i]);}
 });
 test('invalid signatures and unknown client accounts cannot access storage',async()=>{
  await run({prepareDatabase:()=>assert.fail(),statuses:()=>assert.fail(),reply:()=>assert.fail()},async url=>{

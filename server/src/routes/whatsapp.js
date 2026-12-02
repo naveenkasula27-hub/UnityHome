@@ -21,7 +21,7 @@ const threadScope=l=>l._direct?{conversation:l._id}:{lead:l._id};
 const threadLease=l=>({model:l._direct?WhatsAppConversation:Lead,field:l._direct?'sendLease':'whatsappSendLease'});
 router.get('/connection',requireManager,async(req,res)=>res.json({platform:platformConfig(),connection:publicConnection(await WhatsAppConnection.findOne({agency:req.user.agency}))}));
 router.post('/connection/refresh',requireManager,limited,async(req,res)=>{
- const account=await connectedAccount(req.user.agency);if(!account)return res.status(503).json({error:'Client connections are not enabled.'});
+ const account=await connectedAccount(req.user.agency,{forSending:false});if(!account)return res.status(503).json({error:'Client connections are not enabled.'});
  const assets=await verifyAssets(account.token,account.connection.wabaId,account.connection.phoneNumberId);
  const c=await WhatsAppConnection.findOneAndUpdate({agency:req.user.agency},{$set:{templates:assets.templates,language:assets.language}},{returnDocument:'after'});
  res.json({platform:platformConfig(),connection:publicConnection(c)});

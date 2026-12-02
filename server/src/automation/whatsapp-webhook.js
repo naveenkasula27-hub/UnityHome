@@ -3,7 +3,7 @@ import {Router} from 'express';
 import {recordStatuses} from './delivery.js';
 import {recordReply} from './replies.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
-import {clientMessagingEnabled} from '../whatsapp/provider.js';
+import {clientConnectionsEnabled} from '../whatsapp/provider.js';
 import {Lead} from '../models/index.js';
 import {recordDirectMessage} from '../whatsapp/inbound.js';
 
@@ -39,7 +39,7 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
   });
   router.post('/',async(req,res)=>{
     const config=settings();
-    if(config.appSecret.length<16||(!config.accounts.length&&!clientMessagingEnabled()))return res.status(503).json({error:'Webhook setup incomplete.'});
+    if(config.appSecret.length<16||(!config.accounts.length&&!clientConnectionsEnabled()))return res.status(503).json({error:'Webhook setup incomplete.'});
     if(!validSignature(req.rawBody,req.headers['x-hub-signature-256'],config.appSecret))return res.status(401).json({error:'Signature rejected.'});
     if(req.body?.object!=='whatsapp_business_account')return res.json({ok:true});
     let prepared=false;
@@ -49,7 +49,7 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
         if(change.field!=='messages')continue;
         if(typeof entry.id!=='string'||!/^\d{6,30}$/.test(entry.id)||typeof value?.metadata?.phone_number_id!=='string'||!/^\d{6,30}$/.test(value.metadata.phone_number_id))continue;
         let account=config.accounts.find(a=>a.waba===entry.id&&a.phone===value?.metadata?.phone_number_id);
-        if(clientMessagingEnabled()){
+        if(clientConnectionsEnabled()){
           if(!prepared){if(prepareDatabase)await prepareDatabase();prepared=true;}
           const connection=await WhatsAppConnection.findOne({wabaId:entry.id,phoneNumberId:value?.metadata?.phone_number_id,status:{$in:['connected','reconnect_required']}});
           if(connection){account={agency:connection.agency};await WhatsAppConnection.updateOne({_id:connection._id},{$set:{lastWebhookAt:new Date()}});}else account=null;
@@ -59,7 +59,7 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
         // Every write is constrained to the server-configured agency for this WABA/number.
         if(Array.isArray(value.statuses)){
           for(let i=0;i<value.statuses.length;i+=50)await statuses({statuses:value.statuses.slice(i,i+50)},account.agency);
-          if(clientMessagingEnabled())for(const s of value.statuses){
+          if(clientConnectionsEnabled())for(const s of value.statuses){
             if(typeof s?.id!=='string'||s.id.length>400||!['sent','delivered','read','failed'].includes(s.status)||!Number.isFinite(Number(s.timestamp)))continue;
             const rank={sent:1,failed:2,delivered:3,read:4};
             const callback=/^inbox:[a-f0-9]{64}$/.test(s.biz_opaque_callback_data||'')?s.biz_opaque_callback_data.slice(6):null;
@@ -76,7 +76,7 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
           const text=String(message.text?.body||message.button?.text||message.interactive?.button_reply?.title||message.interactive?.list_reply?.title||'').slice(0,4000);
           const body={id:message.id,phone:message.from,reply_to:message.context?.id||'',reference:text.match(/\bUH-[A-F0-9]{8}\b/i)?.[0]?.toUpperCase()||'',text,timestamp:message.timestamp,name:(Array.isArray(value.contacts)?value.contacts:[]).find(c=>c?.wa_id===message.from)?.profile?.name};
           const result=await reply(body,account.agency);
-          if(clientMessagingEnabled()&&result?.matched===false)await recordDirectMessage(body,account.agency);
+          if(clientConnectionsEnabled()&&result?.matched===false)await recordDirectMessage(body,account.agency);
         }
       }
     }

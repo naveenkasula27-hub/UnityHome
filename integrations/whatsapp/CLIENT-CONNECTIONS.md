@@ -21,6 +21,7 @@ WHATSAPP_WEBHOOK_VERIFY_TOKEN=YOUR_NEW_RANDOM_VERIFY_TOKEN_AT_LEAST_32_CHARACTER
 WHATSAPP_CREDENTIAL_KEY=YOUR_NEW_RANDOM_64_CHARACTER_HEX_ENCRYPTION_KEY
 META_GRAPH_API_VERSION=v27.0
 WHATSAPP_CLIENT_CONNECTIONS_ENABLED=false
+WHATSAPP_CLIENT_SIGNUP_ENABLED=false
 WHATSAPP_PLATFORM_VERIFIED=false
 ```
 
@@ -32,7 +33,9 @@ Deploy, then configure and verify the dedicated Meta app callback:
 https://unityhomeservice.vercel.app/api/whatsapp/webhook
 ```
 
-Subscribe the app to the appropriate WhatsApp webhook fields, including messages and Meta's required onboarding events. Once the platform prerequisites and callback are verified, enable a controlled pilot by setting `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=true` and `WHATSAPP_PLATFORM_VERIFIED=true`, keeping `AUTOMATION_MODE=test`. Redeploy. These flags are operator confirmations, not automated proof of Meta approval. For agencies with client connections, database account ownership supersedes the legacy static `WHATSAPP_WEBHOOK_ACCOUNTS` mapping; clients do not edit that JSON.
+Subscribe the app to the appropriate WhatsApp webhook fields, including messages and Meta's required onboarding events. Once the platform prerequisites and callback are verified, enable a controlled signup pilot with `WHATSAPP_CLIENT_SIGNUP_ENABLED=true` and `WHATSAPP_PLATFORM_VERIFIED=true`, keeping `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=false` and `AUTOMATION_MODE=test`. Redeploy. This enables signup, account inspection and verified incoming inbox updates while preserving the existing n8n WhatsApp sender. Staff replies and client-account automation remain disabled. Restrict testing to Meta app-role users while App Review is pending; these operator flags do not grant Meta permissions or prove approval. For connected accounts, database account ownership supersedes the legacy static `WHATSAPP_WEBHOOK_ACCOUNTS` mapping; clients do not edit that JSON.
+
+Only after a pilot agency has connected and its templates and messaging eligibility are ready, enable `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=true` to switch sending. This remains a global sending switch: all agencies that need WhatsApp must have ready connections before migration. Existing deployments with that flag already true retain their signup behavior without requiring the new signup flag.
 
 **Important migration:** client mode routes WhatsApp sends directly through each agency's encrypted credentials. The existing n8n workflow continues email handling and sees `whatsapp:null` for these events, so its existing WhatsApp branch is skipped. It never receives a client token. Confirm your published workflow retains the provided `Needs WhatsApp` boolean and skip path. With client mode disabled, the already tested shared demo sender continues unchanged. Do not enable client mode until the pilot agency is ready to connect; a missing client connection will fail only its WhatsApp channel rather than fall back to the demo number.
 
