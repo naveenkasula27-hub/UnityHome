@@ -18,7 +18,7 @@ test('cross-origin cookie writes are blocked',async()=>{const r=await fetch(base
 test('automation activity and scheduler routes reject unauthenticated callers',async()=>{
  assert.equal((await fetch(base+'/api/automation')).status,401);
  assert.equal((await fetch(base+'/api/automation/check',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
- for(const path of ['/api/automation/dispatch','/api/automation/authorize','/api/automation/receipts','/api/automation/replies/resolve','/api/automation/replies'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+ for(const path of ['/api/automation/dispatch','/api/automation/authorize'])assert.equal((await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
 });
 
 test('signed-in buyers cannot read the agency dashboard or run owner connection checks',async()=>{

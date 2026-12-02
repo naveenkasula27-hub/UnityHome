@@ -46,7 +46,7 @@ Import `unityhome-assistant.json` into a separate workflow. Select `UnityHome En
 
 ## 6. Actual WhatsApp delivery monitoring
 
-Keep the current Meta callback pointing at the existing CRM. The optional helper in `integrations/crm` can forward verified status metadata from that existing handler to `https://unityhomeservice.vercel.app/api/automation/receipts`, authenticated with the UnityHome shared secret. That helper still needs to be reviewed and installed in the CRM before this receiver gets real callbacks. It does not change the running CRM merely by existing in this repository.
+UnityHome has an independent Meta callback at `https://unityhomeservice.vercel.app/api/whatsapp/webhook`. Configure a dedicated UnityHome Meta app and agency account mapping using `integrations/whatsapp/SETUP.md`. Keep the existing CRM app callback unchanged; do not connect this product through the sales CRM.
 
 The owner activity panel can then show actual sent/delivered/read/failed statuses and error codes. Email provider acceptance is recorded; email bounce/open tracking is not connected.
 

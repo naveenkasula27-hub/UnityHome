@@ -82,7 +82,7 @@ Push the application integration changes and deploy them before activating produ
 5. Confirm the customer WhatsApp message and customer email arrived; check the separate owner alert email too when enabled.
 6. Verify one event ID, one provider ID per requested channel and no duplicate send when the same event is submitted/executed again.
 
-`Accepted by providers` means the sender returned provider IDs. It is not proof of inbox delivery, reading or opening. The protected `/api/automation/receipts` receiver can record forwarded Meta delivery/read/failure updates. The existing CRM must forward its verified status payloads using the optional helper in `integrations/crm`; that forwarding is not installed by this repository. Email delivery/bounce integrations remain separate.
+`Accepted by providers` means the sender returned provider IDs. It is not proof of inbox delivery, reading or opening. UnityHome has its own signature-verified Meta receiver; configure it using `integrations/whatsapp/SETUP.md`. It does not depend on a CRM. Email delivery/bounce integrations remain separate.
 
 ## 5. Verify visits and scheduled follow-ups
 
@@ -112,7 +112,7 @@ After the test inquiry, visit and scheduled follow-up all pass, explicitly appro
 
 ## Still separate
 
-The optional `unityhome-assistant.json` import prepares generative answers through OpenAI, but needs a private API credential and activation. Saved-search matching alerts, visit reminders beyond the three templates, cancellation/reschedule templates and email bounce tracking remain separate. WhatsApp delivery monitoring requires connecting the existing CRM status forwarding. The inventory assistant remains the fallback.
+The optional `unityhome-assistant.json` import prepares generative answers through OpenAI, but needs a private API credential and activation. Saved-search matching alerts, visit reminders beyond the three templates, cancellation/reschedule templates and email bounce tracking remain separate. WhatsApp delivery monitoring requires the separate UnityHome Meta app receiver to be configured and verified. The inventory assistant remains the fallback.
 
 References: https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/ and https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-message-templates/
 
@@ -126,10 +126,6 @@ Import `unityhome-assistant.json` as a separate inactive workflow. Select the Un
 
 Once the assistant workflow is configured and published, set `ASSISTANT_WEBHOOK_URL=https://n8n.srv2114397.hstgr.cloud/webhook/unityhome-assistant` in Vercel and redeploy. It uses the shared Header Auth secret. The application has a per-client-IP assistant rate limit and falls back to inventory answers if the endpoint is unavailable. It does not book visits or send messages.
 
-## Delivery monitoring without replacing the existing CRM callback
+## Independent WhatsApp replies and delivery updates
 
-The `unity-crm` repository now has an optional bridge in `lib/unityhome-forward.mjs`, called after its existing signature verification and CRM storage. See `UNITYHOME-SETUP.md` in that repository for deployment and live checks. Its server-side `UNITYHOME_BASE_URL` is `https://unityhomeservice.vercel.app`; `UNITYHOME_WEBHOOK_SECRET` is the same raw secret as this application's `N8N_WEBHOOK_SECRET`. Keep the existing Meta callback and credentials unchanged. The legacy standalone `integrations/crm/forward-whatsapp-statuses.mjs` helper is status-only; do not install both adapters.
-
-The bridge forwards callback-tagged delivery metadata to `/api/automation/receipts`. For replies, `/api/automation/replies/resolve` checks routing metadata before any text is forwarded to `/api/automation/replies`. Matching requires the same sender and an outbound message ID (WhatsApp Reply action) or an explicit inquiry reference. Unmarked messages are not guessed from a shared phone number. Matched replies appear once in **Manage lead > Activity timeline**. A matched STOP withdraws consent and cancels queued events. These endpoints require worker authorization and do not send messages. Deploy both repositories and verify delivery updates and one direct reply before claiming live reply tracking works.
-
-The receiver associates a status with the provider ID or the event correlation field, rejects unauthenticated requests, and prevents old `sent`/failure updates from overwriting delivered/read confirmation. The outbox preserves receipts arriving before its synchronous acknowledgement. Unknown manual test message IDs have no corresponding UnityHome event and are ignored; diagnose that earlier message in the existing CRM’s receipt/log data.
+UnityHome receives Meta callbacks at `/api/whatsapp/webhook`. See `integrations/whatsapp/SETUP.md`. Each callback is signature-verified and routed through a server-controlled WABA/phone-to-agency mapping. Replies require a matching sender plus an outbound message ID or inquiry reference; staff can read them in **Manage lead > Activity timeline**. The sales CRM is not part of this flow. Deploying this receiver alone does not subscribe it to Meta or change an existing callback.

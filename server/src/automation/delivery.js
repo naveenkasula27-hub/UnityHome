@@ -16,11 +16,13 @@ export function protectedDeliveryStates(status) {
   return status === 'sent' ? ['delivered','read','failed'] : status === 'delivered' ? ['read'] : status === 'failed' ? ['delivered','read'] : [];
 }
 
-export async function recordStatuses(body) {
+export async function recordStatuses(body,agency=null) {
   const statuses = extractStatuses(body);
+  if(!agency)return {received:statuses.length,matched:0};
   let matched = 0;
   for (const item of statuses) {
     const lookup = item.eventId ? {$or: [{_id:item.eventId}, {'channels.whatsapp.providerId':item.providerId}]} : {'channels.whatsapp.providerId':item.providerId};
+    lookup.agency=agency;
     const event = await AutomationEvent.findOne(lookup).select('_id').lean();
     if (!event) continue;
     const result = await AutomationEvent.updateOne({_id:event._id,

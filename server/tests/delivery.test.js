@@ -2,7 +2,6 @@ import test,{mock,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {extractStatuses,protectedDeliveryStates,recordStatuses} from '../src/automation/delivery.js';
 import {AutomationEvent} from '../src/models/index.js';
-import {forwardWhatsAppStatuses} from '../../integrations/crm/forward-whatsapp-statuses.mjs';
 afterEach(()=>mock.restoreAll());
 
 test('status parsing retains only delivery metadata, excluding contacts and message bodies',()=>{
@@ -23,19 +22,18 @@ test('matched delivery updates use the message ID and atomic ordering conditions
  const updates=[];
  mock.method(AutomationEvent,'findOne',()=>({select:()=>({lean:async()=>({_id:'event'})})}));
  mock.method(AutomationEvent,'updateOne',async(query,update)=>{updates.push({query,update});return {matchedCount:1};});
- const result=await recordStatuses({statuses:[{id:'wamid.x',status:'read',timestamp:'123'}]});
+ const result=await recordStatuses({statuses:[{id:'wamid.x',status:'read',timestamp:'123'}]},'agency');
  assert.deepEqual(result,{received:1,matched:1});
  assert.equal(updates[0].update.$set['channels.whatsapp.deliveryStatus'],'read');
  assert(updates[0].query.$or.some(value=>value['channels.whatsapp.deliveryTimestamp']?.$lte===123));
 });
-test('CRM forwarder sends statuses only, without changing or forwarding inbound chats',async()=>{
- let calls=0;
- const result=await forwardWhatsAppStatuses({endpoint:'https://homes.example/api/automation/receipts',secret:'x'.repeat(40),payload:{entry:[{changes:[{value:{messages:[{text:{body:'private'}}],statuses:[{id:'wamid.x',status:'sent',timestamp:'123',recipient_id:'private-number'}]}}]}]},fetcher:async(url,options)=>{
-  calls++;assert(!options.body.includes('private'));assert.equal(JSON.parse(options.body).statuses.length,1);return {ok:true};
- }});
- assert.equal(result.ok,true);assert.equal(calls,1);
+test('delivery updates without an agency cannot access storage',async()=>{
+ mock.method(AutomationEvent,'findOne',()=>assert.fail('No unscoped lookup allowed'));
+ assert.deepEqual(await recordStatuses({statuses:[{id:'wamid.x',status:'read',timestamp:'123'}]}),{received:1,matched:0});
 });
-test('CRM forwarding errors return a failure result rather than breaking the existing handler',async()=>{
- const result=await forwardWhatsAppStatuses({endpoint:'https://homes.example/api/automation/receipts',secret:'x'.repeat(40),payload:{entry:[{changes:[{value:{statuses:[{id:'wamid.x'}]}}]}]},fetcher:async()=>{throw Error('offline');}});
- assert.equal(result.ok,false);
+test('native delivery lookups are constrained to the callback account agency',async()=>{
+ let lookup;
+ mock.method(AutomationEvent,'findOne',q=>{lookup=q;return {select:()=>({lean:async()=>null})};});
+ await recordStatuses({statuses:[{id:'wamid.other',status:'read',timestamp:'123'}]},'agency');
+ assert.equal(lookup.agency,'agency');
 });
