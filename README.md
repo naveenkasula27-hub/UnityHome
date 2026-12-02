@@ -71,3 +71,7 @@ The root `vercel.json` deploys the client and Express API as two services on one
 ## n8n integration
 
 The authenticated event adapter, test-recipient gate, durable follow-up queue and message activity panel are prepared. See [integrations/n8n/README.md](integrations/n8n/README.md) for the inactive n8n imports, template verification and private configuration. The legacy multi-product engine remains unchanged. Live messaging has not been verified by this implementation task. Provider acceptance is tracked; actual delivery/read receipts remain separate.
+
+## Agency WhatsApp connection and inbox
+
+Agency owners can connect their own business account in Brand & integrations through Meta Embedded Signup v4. Staff can read and reply in the WhatsApp inbox. Client tokens are encrypted on the server and are never passed to n8n. New direct chats on dedicated agency numbers are kept separately from website lead records. Client mode is disabled by default so the tested demo sender is preserved. Meta platform activation and live verification are still required; follow [the client connection setup guide](integrations/whatsapp/CLIENT-CONNECTIONS.md).

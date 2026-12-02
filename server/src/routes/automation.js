@@ -25,7 +25,7 @@ router.post('/authorize', authorizeWorker, requireDatabase, async (req,res) => {
     {$set:{engineClaimedAt:new Date()}},{returnDocument:'after'});
   if (!event) return res.json({allowed:false});
   if (!eligibleForEvent(await Lead.findById(event.lead), event)) return res.json({allowed:false});
-  try {res.json({allowed:true,event:deliveryPayload(event.payload,event._id,settings)});} catch {res.json({allowed:false});}
+  try {const payload=deliveryPayload(event.payload,event._id,settings);res.json({allowed:true,event:event.whatsappDirect?{...payload,whatsapp:null}:payload});} catch {res.json({allowed:false});}
 });
 
 router.use(optionalAuth, requireAuth, requireStaff, requireDatabase);

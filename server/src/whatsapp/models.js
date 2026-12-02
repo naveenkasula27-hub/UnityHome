@@ -1,0 +1,12 @@
+import mongoose from 'mongoose';
+const {Schema}=mongoose;
+const connection=new Schema({agency:{type:Schema.Types.ObjectId,ref:'Agency',unique:true,required:true},wabaId:String,phoneNumberId:String,displayPhone:String,businessName:String,token:{type:String,select:false},status:{type:String,default:'pending'},templates:{type:[String],default:[]},language:String,connectedAt:Date,tokenExpiresAt:Date,lastWebhookAt:Date,lastError:String,signupNonce:{type:String,select:false},signupAttemptId:{type:String,select:false},signupExpiresAt:Date},{timestamps:true});
+connection.index({phoneNumberId:1},{unique:true,partialFilterExpression:{phoneNumberId:{$type:'string'}}});
+const message=new Schema({_id:String,agency:{type:Schema.Types.ObjectId,ref:'Agency',required:true,index:true},lead:{type:Schema.Types.ObjectId,ref:'Lead',index:true},conversation:String,direction:{type:String,enum:['inbound','outbound'],required:true},text:String,providerId:String,status:String,errorCode:Number,errorMessage:String,at:{type:Date,default:Date.now},receivedAt:Date},{timestamps:true});
+message.index({agency:1,lead:1,at:1});message.index({agency:1,providerId:1},{unique:true,partialFilterExpression:{providerId:{$type:'string'}}});
+message.index({agency:1,conversation:1,at:1});
+const conversation=new Schema({_id:String,agency:{type:Schema.Types.ObjectId,ref:'Agency',required:true,index:true},phone:{type:String,required:true},name:String,optedOut:{type:Boolean,default:false},lastInboundAt:Date,sendLease:String},{timestamps:true});
+conversation.index({agency:1,phone:1},{unique:true});
+export const WhatsAppConnection=mongoose.model('WhatsAppConnection',connection);
+export const WhatsAppMessage=mongoose.model('WhatsAppMessage',message);
+export const WhatsAppConversation=mongoose.model('WhatsAppConversation',conversation);

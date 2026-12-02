@@ -2,6 +2,10 @@ import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {Router} from 'express';
 import {recordStatuses} from './delivery.js';
 import {recordReply} from './replies.js';
+import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
+import {clientMessagingEnabled} from '../whatsapp/provider.js';
+import {Lead} from '../models/index.js';
+import {recordDirectMessage} from '../whatsapp/inbound.js';
 
 const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
 export function webhookConfig(env=process.env){
@@ -35,7 +39,7 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
   });
   router.post('/',async(req,res)=>{
     const config=settings();
-    if(config.appSecret.length<16||!config.accounts.length)return res.status(503).json({error:'Webhook setup incomplete.'});
+    if(config.appSecret.length<16||(!config.accounts.length&&!clientMessagingEnabled()))return res.status(503).json({error:'Webhook setup incomplete.'});
     if(!validSignature(req.rawBody,req.headers['x-hub-signature-256'],config.appSecret))return res.status(401).json({error:'Signature rejected.'});
     if(req.body?.object!=='whatsapp_business_account')return res.json({ok:true});
     let prepared=false;
@@ -43,14 +47,36 @@ export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatab
       for(const change of Array.isArray(entry.changes)?entry.changes:[]){
         const value=change.value;
         if(change.field!=='messages')continue;
-        const account=config.accounts.find(a=>a.waba===entry.id&&a.phone===value?.metadata?.phone_number_id);
+        if(typeof entry.id!=='string'||!/^\d{6,30}$/.test(entry.id)||typeof value?.metadata?.phone_number_id!=='string'||!/^\d{6,30}$/.test(value.metadata.phone_number_id))continue;
+        let account=config.accounts.find(a=>a.waba===entry.id&&a.phone===value?.metadata?.phone_number_id);
+        if(clientMessagingEnabled()){
+          if(!prepared){if(prepareDatabase)await prepareDatabase();prepared=true;}
+          const connection=await WhatsAppConnection.findOne({wabaId:entry.id,phoneNumberId:value?.metadata?.phone_number_id,status:{$in:['connected','reconnect_required']}});
+          if(connection){account={agency:connection.agency};await WhatsAppConnection.updateOne({_id:connection._id},{$set:{lastWebhookAt:new Date()}});}else account=null;
+        }
         if(!account)continue;
         if(!prepared){if(prepareDatabase)await prepareDatabase();prepared=true;}
         // Every write is constrained to the server-configured agency for this WABA/number.
-        if(Array.isArray(value.statuses))for(let i=0;i<value.statuses.length;i+=50)await statuses({statuses:value.statuses.slice(i,i+50)},account.agency);
+        if(Array.isArray(value.statuses)){
+          for(let i=0;i<value.statuses.length;i+=50)await statuses({statuses:value.statuses.slice(i,i+50)},account.agency);
+          if(clientMessagingEnabled())for(const s of value.statuses){
+            if(typeof s?.id!=='string'||s.id.length>400||!['sent','delivered','read','failed'].includes(s.status)||!Number.isFinite(Number(s.timestamp)))continue;
+            const rank={sent:1,failed:2,delivered:3,read:4};
+            const callback=/^inbox:[a-f0-9]{64}$/.test(s.biz_opaque_callback_data||'')?s.biz_opaque_callback_data.slice(6):null;
+            const m=await WhatsAppMessage.findOne({agency:account.agency,...(callback?{_id:callback}:{providerId:s.id}),direction:'outbound'});
+            if(m&&(!m.providerId||m.providerId===s.id)){
+              if(rank[s.status]>(rank[m.status]||0))await WhatsAppMessage.updateOne({_id:m._id,status:m.status},{$set:{status:s.status,providerId:s.id}});
+              if(m.conversation)await WhatsAppConversation.updateOne({_id:m.conversation,agency:account.agency,sendLease:m._id},{$unset:{sendLease:1}});
+              else await Lead.updateOne({_id:m.lead,agency:account.agency,whatsappSendLease:m._id},{$unset:{whatsappSendLease:1}});
+            }
+          }
+        }
         for(const message of Array.isArray(value.messages)?value.messages:[]){
+          if(typeof message?.id!=='string'||typeof message?.from!=='string')continue;
           const text=String(message.text?.body||message.button?.text||message.interactive?.button_reply?.title||message.interactive?.list_reply?.title||'').slice(0,4000);
-          await reply({id:message.id,phone:message.from,reply_to:message.context?.id||'',reference:text.match(/\bUH-[A-F0-9]{8}\b/i)?.[0]?.toUpperCase()||'',text,timestamp:message.timestamp},account.agency);
+          const body={id:message.id,phone:message.from,reply_to:message.context?.id||'',reference:text.match(/\bUH-[A-F0-9]{8}\b/i)?.[0]?.toUpperCase()||'',text,timestamp:message.timestamp,name:(Array.isArray(value.contacts)?value.contacts:[]).find(c=>c?.wa_id===message.from)?.profile?.name};
+          const result=await reply(body,account.agency);
+          if(clientMessagingEnabled()&&result?.matched===false)await recordDirectMessage(body,account.agency);
         }
       }
     }

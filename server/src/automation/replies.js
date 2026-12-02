@@ -1,5 +1,7 @@
 import {AutomationEvent,Lead} from '../models/index.js';
 import {phoneDigits} from './contract.js';
+import {WhatsAppMessage} from '../whatsapp/models.js';
+import {hash,clientMessagingEnabled} from '../whatsapp/provider.js';
 
 export async function resolveReply(body,agency=null){
   if(!agency)return null;
@@ -12,6 +14,10 @@ export async function resolveReply(body,agency=null){
   const events=await AutomationEvent.find({...filter,agency,'payload.source':'unityhome'}).limit(20).lean();
   if(events.length===20)return null; // A truncated search cannot prove a unique lead.
   const ids=new Set();
+  if(replyTo&&clientMessagingEnabled()){
+    const sent=await WhatsAppMessage.findOne({agency,providerId:replyTo,direction:'outbound'});
+    if(sent?.lead)ids.add(String(sent.lead));
+  }
   for(const event of events){
     try{if(phoneDigits(event.payload.customer_phone)===phone)ids.add(String(event.lead));}catch{}
   }
@@ -30,6 +36,7 @@ export async function recordReply(body,agency){
   const seconds=Number(body.timestamp);
   const at=Number.isFinite(seconds)&&seconds>0&&seconds*1000<=Date.now()+300000?new Date(seconds*1000):new Date();
   const optedOut=/^(stop|unsubscribe|opt out)$/i.test(text.replace(/\bUH-[A-F0-9]{8}\b/gi,'').trim());
+  if(clientMessagingEnabled())await WhatsAppMessage.updateOne({_id:hash(String(agency)+':'+body.id)},{$setOnInsert:{agency,lead:lead._id,direction:'inbound',text:text||'[Attachment received]',providerId:body.id,status:'received',at,receivedAt:new Date()}},{upsert:true});
   const update={$push:{events:{at:at.toISOString(),actor:'whatsapp',providerMessageId:body.id,text:'WhatsApp reply: '+(text||'[Attachment received; open the business inbox to review.]')}}};
   if(optedOut)update.$set={consent:false};
   const result=await Lead.updateOne({_id:lead._id,'events.providerMessageId':{$ne:body.id}},update);

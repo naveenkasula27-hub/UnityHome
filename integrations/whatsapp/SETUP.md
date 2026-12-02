@@ -1,5 +1,7 @@
 # UnityHome's independent WhatsApp receiver
 
+For the integrated client connection screen, encrypted agency credentials and staff inbox, follow [CLIENT-CONNECTIONS.md](CLIENT-CONNECTIONS.md). The static mapping below is a platform-managed legacy receiver option; client mode instead resolves verified database connections by agency.
+
 The sales CRM is not a UnityHome dependency. Its bridge has been reverted. Keep its existing Meta callback, App Secret, verification token, access token and database unchanged. If the optional `UNITYHOME_BASE_URL` / `UNITYHOME_WEBHOOK_SECRET` variables were previously added to the CRM, remove only those two optional variables when deploying the revert; the reverted CRM code no longer reads them.
 
 UnityHome callback URL:
@@ -32,4 +34,4 @@ Keep test mode on for the first end-to-end test. Send one inquiry through the au
 
 ## Client onboarding scope
 
-This receiver supports agency-scoped inbound routing. The current tested n8n sender still uses the configured business phone and credential; per-client outbound credentials, verified account onboarding and operational token renewal must be configured before using different clients' numbers. This change alone does not turn the shared test sender into completed multi-client onboarding.
+The existing demo sender remains unchanged while client mode is disabled. The integrated connection feature supports agency-owned outbound credentials and inbox replies when enabled, but Meta platform approval, real onboarding, templates and billing must be configured and tested before live client use. See CLIENT-CONNECTIONS.md.

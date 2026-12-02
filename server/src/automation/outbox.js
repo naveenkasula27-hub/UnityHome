@@ -1,5 +1,7 @@
 import {AutomationEvent, Lead} from '../models/index.js';
 import {automationConfig, eventSnapshot, deliveryPayload, interpretReceipt, eligibleForEvent} from './contract.js';
+import {clientMessagingEnabled} from '../whatsapp/provider.js';
+import {sendAgencyTemplate} from '../whatsapp/automation.js';
 
 export async function enqueueAutomation(agency, lead, eventType, key, dueAt = new Date()) {
   if (!lead.consent) return null;
@@ -19,7 +21,7 @@ export async function dispatchOne(id, {fetcher = fetch, settings = automationCon
   if (!settings.enabled || settings.missing.length) return false;
   const now = new Date();
   const event = await AutomationEvent.findOneAndUpdate({_id: id, status: 'queued', dueAt: {$lte: now}}, {
-    $set: {status: 'sending', startedAt: now, error: ''}, $inc: {attempts: 1}
+    $set: {status: 'sending', startedAt: now, error: '',whatsappDirect:false}, $inc: {attempts: 1}
   }, {returnDocument: 'after'});
   if (!event) return false;
   const lead = await Lead.findById(event.lead);
@@ -33,6 +35,17 @@ export async function dispatchOne(id, {fetcher = fetch, settings = automationCon
     return false;
   }
   let receipt;
+  let direct=null;
+  if(clientMessagingEnabled()&&payload.whatsapp){
+    try{
+      // Atomically claimed event; no replay once a provider send might have occurred.
+      await AutomationEvent.updateOne({_id:event._id,status:'sending'},{$set:{whatsappDirect:true}});
+      direct=await sendAgencyTemplate(event,payload,{fetcher});
+      payload={...payload,whatsapp:null};
+    }catch(issue){
+      await AutomationEvent.updateOne({_id:event._id,status:'sending'},{$set:{status:'draft',error:issue.message}});return false;
+    }
+  }
   try {
     const response = await fetcher(settings.endpoint, {method: 'POST', redirect: 'error',
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + settings.secret, 'Idempotency-Key': String(event._id)},
@@ -43,10 +56,11 @@ export async function dispatchOne(id, {fetcher = fetch, settings = automationCon
     // A timeout can happen after a provider has sent the message. Never blindly resend it.
     receipt = {status: 'unknown', channels: {}, error: 'Engine result is uncertain. Check the n8n execution before sending again.'};
   }
+  if(direct){receipt.channels.whatsapp=direct;if(direct.status!=='accepted'||receipt.status==='failed'){receipt.status='unknown';receipt.error=direct.errorMessage||'One or more channels need review before retrying.';}}
   const update = {status: receipt.status, error: receipt.error, completedAt: new Date()};
   // Delivery webhooks may arrive before this request returns. Preserve their fields.
   for (const [channel, result] of Object.entries(receipt.channels)) {
-    for (const [field, value] of Object.entries(result)) update[`channels.${channel}.${field}`] = value;
+    for (const [field, value] of Object.entries(result)){if(field==='providerId'&&!value)continue;update[`channels.${channel}.${field}`] = value;}
   }
   await AutomationEvent.updateOne({_id: event._id, status: 'sending'}, {$set: update});
   await Lead.updateOne({_id: lead._id}, {$set: {delivery: receipt.status === 'accepted' ? 'Accepted by providers' : 'Needs delivery review'}});
