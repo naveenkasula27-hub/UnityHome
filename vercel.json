@@ -23,6 +23,30 @@
   },
   "rewrites": [
     {
+      "source": "/privacy",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/data-deletion",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/app-icon.png",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/app-icon.svg",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
       "source": "/",
       "destination": {
         "service": "client",
