@@ -7,6 +7,7 @@ import {automationConfig, publicAutomationStatus, deliveryPayload, eligibleForEv
 import {dispatchDue, dispatchOne} from '../automation/outbox.js';
 import {recordStatuses} from '../automation/delivery.js';
 import {checkEngineConnection} from '../automation/check.js';
+import {resolveReply,recordReply} from '../automation/replies.js';
 const router = Router();
 
 function authorizeWorker(req,res,next) {
@@ -21,6 +22,8 @@ function authorizeWorker(req,res,next) {
 router.post('/dispatch', authorizeWorker, requireDatabase, async (req,res) => res.json(await dispatchDue()));
 // A trusted existing webhook/CRM forwards verified statuses here. Not a Meta callback replacement.
 router.post('/receipts', authorizeWorker, requireDatabase, async (req,res) => res.json(await recordStatuses(req.body)));
+router.post('/replies/resolve', authorizeWorker, requireDatabase, async (req,res) => res.json({matched:!!await resolveReply(req.body)}));
+router.post('/replies', authorizeWorker, requireDatabase, async (req,res) => res.json(await recordReply(req.body)));
 router.post('/authorize', authorizeWorker, requireDatabase, async (req,res) => {
   const settings = automationConfig();
   if (!settings.enabled || settings.missing.length || !mongoose.isValidObjectId(req.body.event_id)) return res.json({allowed:false});
