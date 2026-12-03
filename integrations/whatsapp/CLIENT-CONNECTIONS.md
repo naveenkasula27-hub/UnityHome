@@ -45,6 +45,8 @@ Open Brand & integrations, then **Connect WhatsApp with Meta**. Complete Meta si
 
 The connection panel reports the number, incoming-update time, available expiry information and compatible approved templates. It checks the existing three exact template names and positional body counts. Required media headers, named variables or dynamic buttons are not treated as ready. Template approval, correct wording/order, billing and messaging eligibility still need validation in the client's own Meta account. **Check template approvals** refreshes that information; the app does not automatically create or approve templates.
 
+If dashboard test webhooks succeed but real messages do not arrive, the owner can use **Check webhook subscription**. This performs a read-only Meta `GET /{WABA_ID}/subscribed_apps` using the agency's encrypted token on the server. It reports whether the configured platform app is subscribed, whether a custom callback override exists, and the last verified incoming update. It does not change subscriptions, send messages, expose other subscribed apps, or prove app publication, field subscriptions or actual delivery. A paginated list that does not include the app is reported as inconclusive rather than absent.
+
 Tokens are AES-256-GCM encrypted with agency-bound authenticated data and omitted from all public responses. Owner/admin accounts can reconnect or disconnect their agency. Disconnect clears the local encrypted credential and stops processing incoming updates for that connection; it keeps the conversation history and does not revoke other apps' tokens or unsubscribe shared assets in Meta. Authorizations may expire or be revoked; reconnect when required.
 
 ## Inbox behavior

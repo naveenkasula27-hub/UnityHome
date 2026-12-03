@@ -3,6 +3,7 @@ async function api(path:string,body?:any){const r=await fetch('/api/whatsapp/'+p
 let sdk:Promise<void>|null=null;
 function loadSDK(platform:any){if(!sdk)sdk=new Promise((resolve,reject)=>{const ready=()=>{(window as any).FB.init({appId:platform.appId,version:platform.version,xfbml:false,cookie:false,autoLogAppEvents:false});resolve()};if((window as any).FB)return ready();const script=document.createElement('script');script.src='https://connect.facebook.net/en_US/sdk.js';script.async=true;script.crossOrigin='anonymous';script.onload=ready;script.onerror=()=>{sdk=null;reject(Error('Unable to load Meta sign-in. Check your connection or browser blocker.'))};document.head.appendChild(script)});return sdk;}
 export default function WhatsAppConnection(){
+ const [webhookCheck,setWebhookCheck]=useState<any>(null);
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[pin,setPin]=useState('');
  const attempt=useRef<any>(null),active=useRef(true),pinRef=useRef(pin);pinRef.current=pin;
  async function refresh(){const d=await api('connection');if(active.current)setData(d);return d;}
@@ -21,6 +22,7 @@ export default function WhatsAppConnection(){
  }
  async function disconnect(){if(!window.confirm('Disconnect WhatsApp for this agency? Existing conversations will be kept.'))return;setBusy(true);try{await api('connection/disconnect',{confirm:true});await refresh();setReady(false);attempt.current=null;}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  async function approvals(){setBusy(true);try{const d=await api('connection/refresh',{});setData(d);setError('')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function checkWebhook(){setBusy(true);setWebhookCheck(null);setError('');try{setWebhookCheck(await api('connection/check-webhook',{}))}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  const c=data?.connection;
  return <section className="dash-panel wa-connection"><h3>Connect your business WhatsApp</h3><p>Your agency owns its number. UnityHome handles messages and replies inside this workspace.</p>
  {!data&&<p>Loading connection…</p>}
@@ -30,6 +32,8 @@ export default function WhatsAppConnection(){
  {data?.platform.ready&&<><label className="wa-pin">New Cloud API number only: six-digit registration PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,''))}/></label><p className="tiny">Leave this empty for an already connected Cloud API number. Connecting a WhatsApp Business mobile-app number needs a separate supported onboarding flow.</p><button className="btn" disabled={!ready||busy} onClick={connect}>{busy?'Connecting…':c?.status==='connected'?'Reconnect WhatsApp':'Connect WhatsApp with Meta'}</button></>}
  <button className="btn outline small" disabled={busy} onClick={()=>{setError('');setReady(false);refresh().then(prepare).catch(e=>setError(e.message))}}>Refresh connection</button>
  {c?.status==='connected'&&<button className="btn outline small" disabled={busy} onClick={approvals}>Check template approvals</button>}
+ {c?.status==='connected'&&<button className="btn outline small" disabled={busy} onClick={checkWebhook}>Check webhook subscription</button>}
+ {webhookCheck&&c?.status==='connected'&&<p role="status">{webhookCheck.subscribed===true?'Meta confirms this app is subscribed to this WhatsApp account.':webhookCheck.subscribed===false?'This app is not subscribed to this WhatsApp account. Ask your administrator to restore the subscription.':'Meta returned an incomplete subscription list; subscription could not be confirmed.'}{webhookCheck.callbackOverride?' A custom callback override is configured; your administrator must check its destination.':''} {webhookCheck.lastWebhookAt?'Last incoming update: '+new Date(webhookCheck.lastWebhookAt).toLocaleString('en-IN'):'No verified incoming update has been recorded for this connection.'} This check does not send a message or verify message delivery.</p>}
  {['connected','reconnect_required'].includes(c?.status)&&<button className="text-button" disabled={busy} onClick={disconnect}>Disconnect this number</button>}
  {error&&<p role="alert" className="error">{error}</p>}{c?.error&&<p className="error">{c.error}</p>}
  </section>;

@@ -5,7 +5,7 @@ import {rateLimit} from 'express-rate-limit';
 import {optionalAuth,requireAuth,requireStaff,requireManager,requireDatabase} from '../middleware/auth.js';
 import {Lead,AutomationEvent} from '../models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
-import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,clientMessagingEnabled} from '../whatsapp/provider.js';
+import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,clientMessagingEnabled,inspectWebhookSubscription} from '../whatsapp/provider.js';
 import {automationConfig,phoneDigits} from '../automation/contract.js';
 const router=Router();
 router.use(optionalAuth,requireAuth,requireStaff,requireDatabase);
@@ -20,6 +20,10 @@ const ownedLead=async(req,id)=>{
 const threadScope=l=>l._direct?{conversation:l._id}:{lead:l._id};
 const threadLease=l=>({model:l._direct?WhatsAppConversation:Lead,field:l._direct?'sendLease':'whatsappSendLease'});
 router.get('/connection',requireManager,async(req,res)=>res.json({platform:platformConfig(),connection:publicConnection(await WhatsAppConnection.findOne({agency:req.user.agency}))}));
+router.post('/connection/check-webhook',requireManager,limited,async(req,res)=>{
+ try{return res.json(await inspectWebhookSubscription(req.user.agency));}
+ catch(error){const metaCode=Number.isSafeInteger(error.metaCode)?error.metaCode:null;return res.status(error.status===409?409:502).json({error:'Could not verify the WhatsApp account subscription'+(metaCode===null?'.':(' (Meta code '+metaCode+').'))+' Check the connection and account permissions.'});}
+});
 router.post('/connection/refresh',requireManager,limited,async(req,res)=>{
  const account=await connectedAccount(req.user.agency,{forSending:false});if(!account)return res.status(503).json({error:'Client connections are not enabled.'});
  const assets=await verifyAssets(account.token,account.connection.wabaId,account.connection.phoneNumberId);

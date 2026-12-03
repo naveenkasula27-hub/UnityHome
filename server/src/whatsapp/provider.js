@@ -43,3 +43,15 @@ export async function connectedAccount(agency,{forSending=true}={}){
  if(!c)throw Object.assign(Error('Connect this agency’s WhatsApp account before sending.'),{status:409});
  return {connection:c,token:decryptToken(c.token,agency)};
 }
+
+export async function inspectWebhookSubscription(agency){
+ const account=await connectedAccount(agency,{forSending:false});
+ if(!account)throw Object.assign(Error('Client connections are disabled.'),{status:503});
+ const appId=platformConfig().appId;
+ if(!/^\d+$/.test(appId))throw Object.assign(Error('Platform app ID is missing.'),{status:503});
+ const result=await graph(account.connection.wabaId+'/subscribed_apps',{token:account.token,query:{limit:'100'}});
+ if(!Array.isArray(result.data))throw Object.assign(Error('Invalid subscription response.'),{status:502});
+ const current=result.data.find(a=>String(a?.whatsapp_business_api_data?.id||a?.id||'')===appId);
+ // A paginated response cannot prove absence. Never return other apps or raw paging URLs.
+ return {subscribed:current?true:result.paging?.next?null:false,callbackOverride:!!current?.override_callback_uri,lastWebhookAt:account.connection.lastWebhookAt||null};
+}

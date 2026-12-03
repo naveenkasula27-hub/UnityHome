@@ -7,7 +7,7 @@ import {createApp} from '../src/app.js';
 import {User,Lead} from '../src/models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../src/whatsapp/models.js';
 import {recordDirectMessage} from '../src/whatsapp/inbound.js';
-import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig,connectedAccount} from '../src/whatsapp/provider.js';
+import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig,connectedAccount,inspectWebhookSubscription} from '../src/whatsapp/provider.js';
 const originalKey=process.env.WHATSAPP_CREDENTIAL_KEY;
 const originalEnabled=process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED,originalPhone=process.env.AUTOMATION_TEST_PHONE;
 const platformEnv=['WHATSAPP_PLATFORM_VERIFIED','WHATSAPP_PLATFORM_APP_ID','WHATSAPP_SIGNUP_CONFIG_ID','WHATSAPP_WEBHOOK_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN','WHATSAPP_CLIENT_SIGNUP_ENABLED'];
@@ -71,6 +71,7 @@ test('agents cannot access connection credentials and cannot read another agency
  mock.method(Lead,'findOne',async q=>{query=q;return null});
  await session('agent',async(base,headers)=>{
   assert.equal((await fetch(base+'/connection',{headers})).status,403);
+  assert.equal((await fetch(base+'/connection/check-webhook',{method:'POST',headers,body:'{}'})).status,403);
   assert.equal((await fetch(base+'/conversations/'+'b'.repeat(24),{headers})).status,404);
   assert.equal(String(query.agency),'a'.repeat(24));assert(query.$or);
  });
@@ -133,6 +134,24 @@ function activatePlatform(){
  process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);
  for(const [key,value]of platformEnv.map((k,i)=>[k,['true','123456789','987654321','s'.repeat(32),'v'.repeat(40),'false'][i]]))process.env[key]=value;
 }
+
+test('webhook subscription check is read-only, agency-scoped and never returns tokens or other apps',async()=>{
+ activatePlatform();process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
+ mock.method(WhatsAppConnection,'findOne',q=>{assert.equal(q.agency,'agency-a');return {select:async()=>({wabaId:'987654321',token:encryptToken('private-client-token','agency-a')})}});
+ let response={data:[{whatsapp_business_api_data:{id:'123456789',name:'private app'},override_callback_uri:'https://private.example/secret'}]};
+ mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(new URL(url).pathname,'/v27.0/987654321/subscribed_apps');assert.equal(options.method,'GET');assert.equal(options.headers.Authorization,'Bearer private-client-token');return new Response(JSON.stringify(response))});
+ const found=await inspectWebhookSubscription('agency-a');assert.equal(found.subscribed,true);assert.equal(found.callbackOverride,true);assert(!JSON.stringify(found).includes('private'));
+ response={data:[{whatsapp_business_api_data:{id:'222222222'}}]};assert.equal((await inspectWebhookSubscription('agency-a')).subscribed,false);
+ response={data:[],paging:{next:'https://graph.facebook.com/?access_token=private'}};const incomplete=await inspectWebhookSubscription('agency-a');assert.equal(incomplete.subscribed,null);assert(!JSON.stringify(incomplete).includes('private'));
+ response={};await assert.rejects(()=>inspectWebhookSubscription('agency-a'),/Invalid subscription response/);
+});
+
+test('owner subscription check returns only a safe Meta error code on failure',async()=>{
+ activatePlatform();mock.method(WhatsAppConnection,'findOne',()=>({select:async()=>({wabaId:'987654321',token:encryptToken('private-client-token','a'.repeat(24))})}));
+ const originalFetch=globalThis.fetch;
+ mock.method(globalThis,'fetch',async(url,options)=>new URL(url).hostname==='graph.facebook.com'?new Response(JSON.stringify({error:{code:200,message:'private raw token'}}),{status:403}):originalFetch(url,options));
+ await session('owner',async(base,headers)=>{const response=await fetch(base+'/connection/check-webhook',{method:'POST',headers,body:'{}'});assert.equal(response.status,502);const text=await response.text();assert.match(text,/Meta code 200/);assert(!text.includes('private'));});
+});
 
 test('signup reports the failed Meta exchange step without exposing provider secrets',async()=>{
  activatePlatform();mock.method(WhatsAppConnection,'findOneAndUpdate',async()=>({agency:'a'.repeat(24)}));
