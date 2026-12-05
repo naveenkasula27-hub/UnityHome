@@ -33,7 +33,7 @@ Deploy, then configure and verify the dedicated Meta app callback:
 https://unityhomeservice.vercel.app/api/whatsapp/webhook
 ```
 
-Subscribe the app to the appropriate WhatsApp webhook fields, including messages and Meta's required onboarding events. Once the platform prerequisites and callback are verified, enable a controlled signup pilot with `WHATSAPP_CLIENT_SIGNUP_ENABLED=true` and `WHATSAPP_PLATFORM_VERIFIED=true`, keeping `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=false` and `AUTOMATION_MODE=test`. Redeploy. This enables signup, account inspection and verified incoming inbox updates while preserving the existing n8n WhatsApp sender. Staff replies and client-account automation remain disabled. Restrict testing to Meta app-role users while App Review is pending; these operator flags do not grant Meta permissions or prove approval. For connected accounts, database account ownership supersedes the legacy static `WHATSAPP_WEBHOOK_ACCOUNTS` mapping; clients do not edit that JSON.
+Subscribe the app to the appropriate WhatsApp webhook fields, including messages and Meta's required onboarding events. Once the platform prerequisites and callback are verified, enable a controlled signup pilot with `WHATSAPP_CLIENT_SIGNUP_ENABLED=true` and `WHATSAPP_PLATFORM_VERIFIED=true`, keeping `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=false` and `AUTOMATION_MODE=test`. Redeploy. This enables signup, account inspection and verified incoming inbox updates while preserving the existing n8n WhatsApp sender. Client-account automation remains disabled. Staff inbox replies can be enabled independently with `WHATSAPP_INBOX_REPLIES_ENABLED=true`; this preserves the current n8n automation sender. Restrict testing to Meta app-role users while App Review is pending; these operator flags do not grant Meta permissions or prove approval. For connected accounts, database account ownership supersedes the legacy static `WHATSAPP_WEBHOOK_ACCOUNTS` mapping; clients do not edit that JSON.
 
 Only after a pilot agency has connected and its templates and messaging eligibility are ready, enable `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=true` to switch sending. This remains a global sending switch: all agencies that need WhatsApp must have ready connections before migration. Existing deployments with that flag already true retain their signup behavior without requiring the new signup flag.
 
@@ -66,7 +66,7 @@ Free-text replies require consent and an inbound message within the last 24 hour
 7. Verify another agency cannot read or send into this conversation; automated isolation checks are included.
 8. Check opt-out and unknown-result handling using dedicated test contacts. Keep client live sending disabled until these tests and per-client template/billing prerequisites pass.
 
-No live Meta account was connected, client token exchanged, subscription registered or customer message sent during local development of these screens. Do not advertise completed production onboarding until the live checks pass.
+Local development tests do not establish production readiness. On 5 December 2026 the operator confirmed actual incoming messages and a staff reply arriving on the personal test phone through the connected SaaS app. Template automation, billing and external-client App Review remain separate acceptance checks; see LAUNCH-STATUS.md.
 
 ## Test inbox replies without switching automation
 
