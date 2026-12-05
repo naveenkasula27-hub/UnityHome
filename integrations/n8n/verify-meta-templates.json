@@ -1,5 +1,5 @@
 {
-  "name": "UnityHome \u2014 read-only Meta template verification",
+  "name": "UnityHome — read-only Meta template verification",
   "nodes": [
     {
       "id": "57efe7b5-5795-47c9-8285-14f19ec8d96b",
@@ -54,7 +54,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const required={real_estate_inquiry_received:4,real_estate_visit_confirmed:8,real_estate_follow_up:4};\nconst response=$input.first().json;\nconst rows=response.data||[];\nreturn Object.entries(required).flatMap(([name,count])=>{\n const matches=rows.filter(item=>item.name===name);\n if(!matches.length)return [{json:{name,found:false,note:response.paging?.next?'Not in this page. Follow Meta pagination before concluding it is missing.':'Not found in this account.'}}];\n return matches.map(item=>{const body=(item.components||[]).find(c=>c.type==='BODY');const indexes=[...(body?.text||'').matchAll(/\\{\\{(\\d+)\\}\\}/g)].map(m=>Number(m[1]));const placeholders=new Set(indexes).size;return {json:{name,status:item.status,language:item.language,parameter_format:item.parameter_format||'POSITIONAL',expected_body_variables:count,actual_body_variables:placeholders,ready:item.status==='APPROVED'&&placeholders===count&&(item.parameter_format||'POSITIONAL')==='POSITIONAL',note:'Compare the body variable order with the mapping in integrations/n8n/README.md. Headers/buttons requiring additional parameters also need mapping.'}}});\n});"
+        "jsCode": "const required={real_estate_inquiry_received:4,real_estate_visit_confirmed:8,real_estate_follow_up:4};\nconst response=$input.first().json;\nif(!Array.isArray(response.data))throw Error('Meta did not return a template list. Check the selected Messaging account and credential.');\nconst rows=response.data;\nreturn Object.entries(required).flatMap(([name,count])=>{\n const matches=rows.filter(item=>item.name===name);\n if(!matches.length)return [{json:{name,found:false,note:response.paging?.next?'Not in this page. Follow Meta pagination before concluding it is missing.':'Not found in this Messaging account.'}}];\n return matches.map(item=>{\n  const components=item.components||[],body=components.find(c=>c.type==='BODY');\n  const indexes=new Set([...(body?.text||'').matchAll(/\\{\\{\\s*(\\d+)\\s*\\}\\}/g)].map(m=>Number(m[1])));\n  const ordered=indexes.size===count&&Array.from({length:count},(_,i)=>i+1).every(n=>indexes.has(n));\n  const extra=components.some(c=>c.type==='HEADER'&&(c.format!=='TEXT'||/\\{\\{/.test(c.text||''))||c.type==='BUTTONS'&&(c.buttons||[]).some(b=>/\\{\\{/.test(b.url||'')||b.type==='COPY_CODE'));\n  return {json:{name,status:item.status,language:item.language,parameter_format:item.parameter_format||'POSITIONAL',expected_body_variables:count,actual_body_variables:indexes.size,ready:item.status==='APPROVED'&&ordered&&!extra&&(item.parameter_format||'POSITIONAL')==='POSITIONAL',note:'Verify this Messaging account and the exact language and variable order against integrations/n8n/README.md. Templates requiring header/button parameters are not supported by this sender.'}};\n });\n});"
       }
     }
   ],

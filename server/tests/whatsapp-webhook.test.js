@@ -79,10 +79,12 @@ test('real app captures signed bytes and skips database startup for challenge ve
  const server=createApp({serveClient:false,prepareDatabase:async()=>calls++}).listen(0,'127.0.0.1');await once(server,'listening');
  const url='http://127.0.0.1:'+server.address().port+'/api/whatsapp/webhook';
  try{
-  assert.equal((await fetch(url+'?hub.mode=subscribe&hub.challenge=hello&hub.verify_token='+settings.verifyToken)).status,200);
-  assert.equal(calls,0);
-  assert.equal((await post(url,{object:'whatsapp_business_account',entry:[]})).status,200);
-  assert.equal(calls,0);
-  assert.equal((await post(url,{object:'whatsapp_business_account',entry:[]},'wrong')).status,401);
+  for(const suffix of ['', '/']){
+   assert.equal((await fetch(url+suffix+'?hub.mode=subscribe&hub.challenge=hello&hub.verify_token='+settings.verifyToken)).status,200);
+   assert.equal(calls,0);
+   assert.equal((await post(url+suffix,{object:'whatsapp_business_account',entry:[]})).status,200);
+   assert.equal(calls,0);
+   assert.equal((await post(url+suffix,{object:'whatsapp_business_account',entry:[]},'wrong')).status,401);
+  }
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));keys.forEach((k,i)=>old[i]===undefined?delete process.env[k]:process.env[k]=old[i]);}
 });

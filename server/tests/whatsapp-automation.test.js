@@ -16,7 +16,7 @@ function fixture({connected=true,approved=true}={}){
  mock.method(AutomationEvent,'findOneAndUpdate',async()=>event);
  mock.method(AutomationEvent,'updateOne',async(q,u)=>{updates.push(u);return {matchedCount:1};});
  mock.method(Lead,'findById',async()=>lead);mock.method(Lead,'updateOne',async()=>({matchedCount:1}));
- mock.method(WhatsAppConnection,'findOne',q=>{assert.equal(q.agency,'agency-a');return {select:async()=>connected?{phoneNumberId:'123456789',templates:approved?['real_estate_inquiry_received']:[],token:encryptToken('private-client-token','agency-a')}:null};});
+ mock.method(WhatsAppConnection,'findOne',q=>{assert.equal(q.agency,'agency-a');return {select:async()=>connected?{wabaId:'987654321',phoneNumberId:'123456789',templates:approved?['real_estate_inquiry_received']:[],token:encryptToken('private-client-token','agency-a')}:null};});
  return {event,updates};
 }
 const emails={customer_email:{status:'accepted',provider_id:'email-c'},owner_email:{status:'accepted',provider_id:'email-o'},whatsapp:{status:'skipped'}};
@@ -26,9 +26,9 @@ test('signup-only testing preserves the existing n8n WhatsApp sender',async()=>{
  process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
  mock.method(WhatsAppConnection,'findOne',()=>assert.fail('Existing sender must not read a client token'));
  let calls=0;
- await dispatchOne('event',{settings,fetcher:async(url,options)=>{
+ await dispatchOne('event',{settings:{...settings,messagingAccountId:'111111111'},fetcher:async(url,options)=>{
   calls++;assert.equal(new URL(url).hostname,'engine.example');
-  assert(JSON.parse(options.body).whatsapp);
+  assert.equal(JSON.parse(options.body).whatsapp.messaging_account_id,'111111111');
   return new Response(JSON.stringify({event_id:'event',channels:{...emails,whatsapp:{status:'accepted',provider_id:'wamid.legacy'}}}));
  }});
  assert.equal(calls,1);assert(!updates.some(u=>u.$set?.whatsappDirect===true));
@@ -36,10 +36,10 @@ test('signup-only testing preserves the existing n8n WhatsApp sender',async()=>{
 });
 test('client WhatsApp sends through the correct agency and n8n never receives the token or a duplicate WhatsApp payload',async()=>{
  const {updates}=fixture();let meta=0,engine=0;
- await dispatchOne('event',{settings,fetcher:async(url,options)=>{
+ await dispatchOne('event',{settings:{...settings,messagingAccountId:'111111111'},fetcher:async(url,options)=>{
   const target=new URL(url),body=JSON.parse(options.body);
   assert(!options.body.includes('private-client-token'));
-  if(target.hostname==='graph.facebook.com'){meta++;assert.equal(options.headers.Authorization,'Bearer private-client-token');assert(updates.some(u=>u.$set?.whatsappDirect));return new Response(JSON.stringify({messages:[{id:'wamid.client'}]}));}
+  if(target.hostname==='graph.facebook.com'){meta++;assert.equal(body.messaging_account_id,'987654321');assert.equal(options.headers.Authorization,'Bearer private-client-token');assert(updates.some(u=>u.$set?.whatsappDirect));return new Response(JSON.stringify({messages:[{id:'wamid.client'}]}));}
   engine++;assert.equal(body.whatsapp,null);return new Response(JSON.stringify({event_id:'event',channels:emails}));
  }});
  assert.equal(meta,1);assert.equal(engine,1);

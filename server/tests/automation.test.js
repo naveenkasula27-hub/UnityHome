@@ -35,6 +35,27 @@ test('explicit language code is preserved, including en_US',()=>{
  const payload=deliveryPayload(eventSnapshot(agency,lead,'new_inquiry'),'event',{...settings,language:'en_US'});
  assert.equal(payload.whatsapp.template.language.code,'en_US');
 });
+
+test('legacy sends select a configured Messaging account and reject malformed configuration',()=>{
+ const snapshot=eventSnapshot(agency,lead,'new_inquiry');
+ assert.equal(deliveryPayload(snapshot,'event',settings).whatsapp.messaging_account_id,undefined);
+ assert.equal(deliveryPayload(snapshot,'event',{...settings,messagingAccountId:'1477956534211932'}).whatsapp.messaging_account_id,'1477956534211932');
+ const invalid=automationConfig({AUTOMATION_WHATSAPP_MESSAGING_ACCOUNT_ID:'Bearer not-an-account'});
+ assert(invalid.missing.includes('Valid automation Messaging account ID'));
+});
+
+test('template verifier rejects gaps, named parameters and required header/button data',()=>{
+ const workflow=JSON.parse(readFileSync(new URL('../../integrations/n8n/verify-meta-templates.json',import.meta.url),'utf8'));
+ const run=new Function('$input',workflow.nodes.find(n=>n.name==='Check Required Templates').parameters.jsCode);
+ const check=item=>run({first:()=>({json:{data:[{name:'real_estate_inquiry_received',status:'APPROVED',language:'en',...item}]}})})[0].json.ready;
+ const body={type:'BODY',text:'{{ 1 }} {{2}} {{3}} {{4}}'};
+ assert.equal(check({components:[body]}),true);
+ assert.equal(check({components:[{type:'BODY',text:'{{1}} {{2}} {{3}} {{5}}'}]}),false);
+ assert.equal(check({parameter_format:'NAMED',components:[body]}),false);
+ assert.equal(check({components:[body,{type:'HEADER',format:'IMAGE'}]}),false);
+ assert.equal(check({components:[body,{type:'BUTTONS',buttons:[{type:'URL',url:'https://example.test/{{1}}'}]}]}),false);
+ assert.throws(()=>run({first:()=>({json:{error:{code:190}}})}),/did not return a template list/);
+});
 test('test mode blocks other recipients and redirects owner alerts to the test inbox',()=>{
  const snapshot=eventSnapshot(agency,lead,'new_inquiry');
  assert.equal(deliveryPayload(snapshot,'event',settings).owner_email,settings.testEmail);
@@ -97,6 +118,40 @@ test('WhatsApp result keeps provider errors for diagnosis',()=>{
  const source=workflow.nodes.find(node=>node.name==='WhatsApp Result').parameters.jsCode;
  const output=new Function('$input','$',source)({first:()=>({json:{statusCode:400,body:{error:{code:132000,error_data:{details:'Parameter count mismatch'}}}}})},()=>({first:()=>({json:{results:{}}})}));
  assert.equal(output[0].json.results.whatsapp.status,'failed');assert.equal(output[0].json.results.whatsapp.error_code,132000);
+});
+
+test('exported n8n event branches execute through provider receipts without sending skipped channels',()=>{
+ const workflow=JSON.parse(readFileSync(new URL('../../integrations/n8n/unityhome-events.json',import.meta.url),'utf8'));
+ const nodes=new Map(workflow.nodes.map(n=>[n.name,n]));
+ const base=deliveryPayload(eventSnapshot(agency,lead,'new_inquiry'),'event',{...settings,messagingAccountId:'1477956534211932'});
+ for(const scenario of [
+  {event:base,allowed:true,sends:['Send Approved WhatsApp','Email Customer','Email Owner']},
+  {event:{...base,whatsapp:null},allowed:true,sends:['Email Customer','Email Owner']},
+  {event:{...base,customer_email:'',owner_email:''},allowed:true,sends:['Send Approved WhatsApp']},
+  {event:base,allowed:false,sends:[]}
+ ]){
+  const seen=new Map(),sends=[];let name='UnityHome Webhook',item={body:{event_id:'event'}},receipt;
+  const $=key=>({first:()=>({json:seen.get(key)})});
+  const expression=source=>new Function('$json','$','return ('+source.slice(3,-2)+')')(item,$);
+  for(let step=0;step<40;step++){
+   const node=nodes.get(name);assert(node,'Missing node '+name);let output=0;
+   if(name==='Claim UnityHome Event'){
+    assert.equal(expression(node.parameters.jsonBody).event_id,'event');
+    item={allowed:scenario.allowed,event:scenario.event};
+   }else if(node.type.endsWith('.code'))item=new Function('$json','$input','$',node.parameters.jsCode)(item,{first:()=>({json:item})},$)[0].json;
+   else if(node.type.endsWith('.if'))output=expression(node.parameters.conditions.conditions[0].leftValue)?0:1;
+   else if(name==='Send Approved WhatsApp'){
+    const body=expression(node.parameters.jsonBody);assert.equal(body.messaging_account_id,'1477956534211932');assert.equal(body.type,'template');sends.push(name);item={statusCode:200,body:{messages:[{id:'wamid.test'}]}};
+   }else if(node.type.endsWith('.gmail')){sends.push(name);item={id:name+'-id'};}
+   else if(node.type.endsWith('.respondToWebhook')){receipt=expression(node.parameters.responseBody);break;}
+   else assert.equal(node.type,'n8n-nodes-base.webhook');
+   seen.set(name,item);
+   name=workflow.connections[name]?.main[output]?.[0]?.node;
+  }
+  assert(receipt,'Workflow did not reach a response');assert.equal(receipt.event_id,'event');assert.deepEqual(sends,scenario.sends);
+  if(scenario.allowed)for(const [channel,node] of [['whatsapp','Send Approved WhatsApp'],['customer_email','Email Customer'],['owner_email','Email Owner']])assert.equal(receipt.channels[channel].status,scenario.sends.includes(node)?'accepted':'skipped');
+  else assert.equal(receipt.status,'not_authorized_or_duplicate');
+ }
 });
 
 test('AI import excludes personal inventory fields, extracts model output and has no sending tools',()=>{

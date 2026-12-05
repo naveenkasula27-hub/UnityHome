@@ -104,6 +104,25 @@ test('a held conversation send lease prevents a second send before a provider ca
   const r=await fetch(base+'/conversations/'+'b'.repeat(24)+'/send',{method:'POST',headers,body:JSON.stringify({text:'hello',requestId:'11111111-1111-1111-1111-111111111111'})});assert.equal(r.status,409);assert.match((await r.json()).error,/message is sending/);
  });
 });
+
+test('an inbox reply sends with the authorized agency Messaging account and no credential leak',async()=>{
+ process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';process.env.AUTOMATION_TEST_PHONE='+919999999999';
+ mock.method(Lead,'findOne',async()=>({_id:'b'.repeat(24),consent:true,phone:'+919999999999'}));
+ mock.method(WhatsAppMessage,'findOne',()=>({sort:async()=>({at:new Date()})}));
+ mock.method(WhatsAppMessage,'findById',async()=>null);
+ mock.method(WhatsAppConnection,'findOne',()=>({select:async()=>({wabaId:'987654321',phoneNumberId:'123456789',token:encryptToken('private-client-token','a'.repeat(24))})}));
+ mock.method(Lead,'updateOne',async()=>({matchedCount:1}));mock.method(WhatsAppMessage,'create',async()=>({}));mock.method(WhatsAppMessage,'updateOne',async()=>({}));
+ const originalFetch=globalThis.fetch;let sends=0;
+ mock.method(globalThis,'fetch',async(url,options)=>{
+  if(new URL(url).hostname!=='graph.facebook.com')return originalFetch(url,options);
+  sends++;const body=JSON.parse(options.body);assert.equal(body.messaging_account_id,'987654321');assert.equal(body.text.body,'Hello');assert.equal(options.headers.Authorization,'Bearer private-client-token');
+  return new Response(JSON.stringify({messages:[{id:'wamid.reply'}]}));
+ });
+ await session('owner',async(base,headers)=>{
+  const response=await fetch(base+'/conversations/'+'b'.repeat(24)+'/send',{method:'POST',headers,body:JSON.stringify({text:'Hello',requestId:'11111111-1111-1111-1111-111111111111'})});
+  assert.equal(response.status,200);const text=await response.text();assert.equal(JSON.parse(text).status,'accepted');assert(!text.includes('private-client-token'));
+ });assert.equal(sends,1);
+});
 test('email-only contact preferences cannot be bypassed through the inbox',async()=>{
  mock.method(Lead,'findOne',async()=>({_id:'lead',consent:true,communicationPreference:'email'}));
  mock.method(WhatsAppMessage,'findOne',()=>assert.fail());

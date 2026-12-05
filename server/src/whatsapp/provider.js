@@ -13,6 +13,11 @@ function key(){const value=process.env.WHATSAPP_CREDENTIAL_KEY||'';if(!/^[a-f0-9
 export function encryptToken(token,agency){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key(),iv);cipher.setAAD(Buffer.from(String(agency)));return [iv.toString('hex'),cipher.update(token,'utf8','hex')+cipher.final('hex'),cipher.getAuthTag().toString('hex')].join('.');}
 export function decryptToken(value,agency){const [iv,data,tag]=String(value).split('.');const decipher=createDecipheriv('aes-256-gcm',key(),Buffer.from(iv,'hex'));decipher.setAAD(Buffer.from(String(agency)));decipher.setAuthTag(Buffer.from(tag,'hex'));return decipher.update(data,'hex','utf8')+decipher.final('utf8');}
 export const hash=(value)=>createHash('sha256').update(value).digest('hex');
+export function clientMessageBody(payload,connection){
+ if(!/^\d{6,30}$/.test(connection?.wabaId||''))throw Object.assign(Error('The connected Messaging account ID is missing. Review this agency connection.'),{status:409});
+ // Never inherit the platform demo sender's account when using a client's token.
+ return {...payload,messaging_account_id:connection.wabaId};
+}
 export async function graph(path,{token,body,fetcher=fetch,query={}}={}){
  const url=new URL('https://graph.facebook.com/'+platformConfig().version+'/'+path);
  for(const [name,value]of Object.entries(query))url.searchParams.set(name,value);

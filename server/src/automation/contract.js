@@ -14,6 +14,7 @@ export function automationConfig(env = process.env) {
   const endpoint = String(env.N8N_WEBHOOK_URL || '').trim();
   const secret = String(env.N8N_WEBHOOK_SECRET || '');
   const language = String(env.N8N_TEMPLATE_LANGUAGE || '').trim();
+  const messagingAccountId = String(env.AUTOMATION_WHATSAPP_MESSAGING_ACCOUNT_ID || '').trim();
   let validEndpoint = false;
   try { const url = new URL(endpoint); validEndpoint = url.protocol === 'https:' && !url.username && !url.password; } catch {}
   const mode = env.AUTOMATION_MODE === 'live' ? 'live' : 'test';
@@ -21,11 +22,12 @@ export function automationConfig(env = process.env) {
   if (!validEndpoint) missing.push('Production HTTPS webhook');
   if (secret.length < 32) missing.push('Shared webhook secret (32+ characters)');
   if (!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)) missing.push('Verified Meta template language code');
+  if (messagingAccountId && !/^\d{6,30}$/.test(messagingAccountId)) missing.push('Valid automation Messaging account ID');
   if (mode === 'test') {
     try {phoneDigits(env.AUTOMATION_TEST_PHONE);} catch {missing.push('Test phone with country code');}
     if (!/^\S+@\S+\.\S+$/.test(env.AUTOMATION_TEST_EMAIL || '')) missing.push('Test email');
   }
-  return {endpoint, secret, language, mode, enabled: env.AUTOMATION_ENABLED === 'true', missing,
+  return {endpoint, secret, language, messagingAccountId, mode, enabled: env.AUTOMATION_ENABLED === 'true', missing,
     testPhone: env.AUTOMATION_TEST_PHONE || '', testEmail: String(env.AUTOMATION_TEST_EMAIL || '').trim().toLowerCase()};
 }
 
@@ -72,6 +74,7 @@ export function deliveryPayload(snapshot, eventId, settings) {
     if (wantsEmail && email !== settings.testEmail) throw new Error('Recipient is not the configured test email.');
   }
   const whatsapp = wantsWhatsApp ? {messaging_product: 'whatsapp', to: phone, type: 'template', biz_opaque_callback_data: String(eventId),
+    ...(settings.messagingAccountId ? {messaging_account_id: settings.messagingAccountId} : {}),
     template: {name: snapshot.template_name, language: {code: settings.language}, components: [
       {type: 'body', parameters: snapshot.body_variables.map(text => ({type: 'text', text}))}
     ]}} : null;

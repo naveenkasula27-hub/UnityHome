@@ -5,7 +5,7 @@ import {rateLimit} from 'express-rate-limit';
 import {optionalAuth,requireAuth,requireStaff,requireManager,requireDatabase} from '../middleware/auth.js';
 import {Lead,AutomationEvent} from '../models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
-import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,clientMessagingEnabled,inspectWebhookSubscription} from '../whatsapp/provider.js';
+import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,clientMessagingEnabled,inspectWebhookSubscription,clientMessageBody} from '../whatsapp/provider.js';
 import {automationConfig,phoneDigits} from '../automation/contract.js';
 const router=Router();
 router.use(optionalAuth,requireAuth,requireStaff,requireDatabase);
@@ -109,7 +109,7 @@ router.post('/conversations/:id/send',limited,async(req,res)=>{
  if(!lease.matchedCount)return res.status(409).json({error:'A message is sending or needs review. Wait for its delivery update before sending again.'});
  try{await WhatsAppMessage.create({_id:id,agency:req.user.agency,...threadScope(lead),direction:'outbound',text:text.trim(),status:'sending',at:new Date()});}catch(e){await lock.model.updateOne({_id:lead._id,[lock.field]:id},{$unset:{[lock.field]:1}});if(e.code===11000)return res.status(409).json({error:'This send is already in progress.'});throw e;}
  let result;
- try{const data=await graph(account.connection.phoneNumberId+'/messages',{token:account.token,body:{messaging_product:'whatsapp',to,type:'text',text:{body:text.trim(),preview_url:false},biz_opaque_callback_data:'inbox:'+id}});const providerId=data.messages?.[0]?.id;if(!providerId)throw Object.assign(Error('No message identifier returned. Review before resending.'),{uncertain:true});result={status:'accepted',providerId};}
+ try{const data=await graph(account.connection.phoneNumberId+'/messages',{token:account.token,body:clientMessageBody({messaging_product:'whatsapp',to,type:'text',text:{body:text.trim(),preview_url:false},biz_opaque_callback_data:'inbox:'+id},account.connection)});const providerId=data.messages?.[0]?.id;if(!providerId)throw Object.assign(Error('No message identifier returned. Review before resending.'),{uncertain:true});result={status:'accepted',providerId};}
  catch(e){result={status:e.uncertain?'unknown':'failed',errorMessage:e.message,errorCode:e.metaCode};if(e.metaCode===190)await WhatsAppConnection.updateOne({agency:req.user.agency},{$set:{status:'reconnect_required',lastError:'Meta authorization expired. Reconnect WhatsApp.'}});}
  await WhatsAppMessage.updateOne({_id:id,status:'sending'},{$set:result});if(result.status!=='unknown')await lock.model.updateOne({_id:lead._id,[lock.field]:id},{$unset:{[lock.field]:1}});res.json({id,...result});
 });

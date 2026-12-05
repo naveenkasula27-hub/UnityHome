@@ -35,3 +35,10 @@ Keep test mode on for the first end-to-end test. Send one inquiry through the au
 ## Client onboarding scope
 
 The existing demo sender remains unchanged while client mode is disabled. The integrated connection feature supports agency-owned outbound credentials and inbox replies when enabled, but Meta platform approval, real onboarding, templates and billing must be configured and tested before live client use. See CLIENT-CONNECTIONS.md.
+# Review note — 5 December 2026
+
+For UnityHome SaaS Messaging app `1857698158873163`, the callback is `https://unityhomeservice.vercel.app/api/whatsapp/webhook`. A callback beginning `https://unity-crm.vercel.app/` belongs to the separate sales CRM; verify the selected app ID before changing either app's callback. Do not move the Notifications app's callback merely because the SaaS app has moved business portfolios.
+
+The receiver accepts the callback path with or without a trailing slash and verifies the exact raw request bytes before database work in either case. Previously, the slash variant passed the GET challenge but failed signed POST verification because the raw body was not captured. This is fixed in source; it does not explain a lack of POST requests on a correctly configured slash-free callback.
+
+See `../n8n/README.md` for the two Messaging accounts observed on the same phone number and outbound account-selection settings. Webhook account IDs and provider message IDs must match the connected agency exactly; do not weaken that check or route by phone number alone to hide missing-message symptoms.

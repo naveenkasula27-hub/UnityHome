@@ -1,5 +1,21 @@
 # UnityHome inquiry engine connection
 
+## Configuration review — 5 December 2026
+
+There are two independent paths: **outbound automation** calls n8n, while **incoming WhatsApp messages** go directly from Meta to UnityHome's `/api/whatsapp/webhook`. None of these n8n imports is an incoming-message receiver. A working n8n scheduler or provider send does not prove inbox delivery.
+
+The existing sender/template checker below uses Messaging account `1477956534211932`. The connected UnityHome client account observed in the dashboard is `1389481326433681`, using the same phone number ID `1386787104521744`. These are separate Messaging accounts; template approval, language and payment readiness must be checked in the account actually used for a send. Do not change the checker URL to the client account or swap tokens simply because the phone number is shared.
+
+For a legacy n8n token that can send from multiple Messaging accounts on this number, the backend now supports optional **`AUTOMATION_WHATSAPP_MESSAGING_ACCOUNT_ID`**. Set it only after confirming which account owns the intended templates and is authorized by the n8n credential. It adds `messaging_account_id` to the authorized `whatsapp` payload. The existing **Build Messages → Send Approved WhatsApp** path passes this object unchanged, so the sender node's JSON body must remain `={{ $json.whatsapp }}`. Do not hard-code the client account into this shared sender. With this setting unset, existing outbound behavior is preserved.
+
+Direct client-account template sends and inbox replies now specify the connected agency's Messaging account explicitly, overriding any legacy sender account in the payload. This change does not enable client sending, grant Meta access, create templates, configure billing or change routing. `WHATSAPP_CLIENT_CONNECTIONS_ENABLED=false` still leaves client sending paused.
+
+The manual template checker now rejects non-contiguous body placeholders and required dynamic header/button data. It fails explicitly when Meta does not return a template list instead of presenting an authorization error as missing templates. Reimporting this **manual checker only** is needed to use its updated checks in n8n; do not replace the published event workflow or its credentials as part of this review.
+
+The source files contain no configured credential bindings and import as inactive intentionally. They cannot establish which credential, node edits or publication state are currently present in the user's live n8n instance. Compare an up-to-date, credential-value-free workflow export with these sources before treating the repository as proof of live configuration.
+
+Meta references: https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/ and https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging/.
+
 These imports adapt the existing automation-engine contract to the approved real-estate templates. They do not modify the existing multi-product workflow or its credentials. All three exports are inactive, with no credentials embedded. Import them as separate workflows.
 
 ## Verified setup and current limit
