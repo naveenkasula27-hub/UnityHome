@@ -75,3 +75,7 @@ The authenticated event adapter, test-recipient gate, durable follow-up queue an
 ## Agency WhatsApp connection and inbox
 
 Agency owners can connect their own business account in Brand & integrations through Meta Embedded Signup v4. Staff can read and reply in the WhatsApp inbox. Client tokens are encrypted on the server and are never passed to n8n. New direct chats on dedicated agency numbers are kept separately from website lead records. Client mode is disabled by default so the tested demo sender is preserved. Meta platform activation and live verification are still required; follow [the client connection setup guide](integrations/whatsapp/CLIENT-CONNECTIONS.md).
+
+## Meta reviewer access
+
+See [the reviewer setup guide](integrations/whatsapp/REVIEWER-SETUP.md) for private account provisioning, exact menu paths, approved-template sending and deployment acceptance checks. Run `npm --prefix server run create-reviewer` with `REVIEWER_EMAIL` and `REVIEWER_PASSWORD` configured privately; no default reviewer password exists.

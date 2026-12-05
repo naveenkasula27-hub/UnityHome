@@ -1,0 +1,7 @@
+import {useEffect,useState} from 'react';
+export default function WhatsAppTemplates(){
+ const [data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function load(){setBusy(true);setError('');try{const r=await fetch('/api/whatsapp/templates');const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load templates.');setData(d);}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ useEffect(()=>{load()},[]);
+ return <section className="dash-panel"><div className="panel-heading"><h3>WhatsApp templates</h3><button className="btn outline small" disabled={busy} onClick={load}>{busy?'Loading…':'Refresh templates'}</button></div><p>Templates read from this workspace’s connected WhatsApp account. Send an approved template from WhatsApp inbox.</p>{error&&<p className="error" role="alert">{error}</p>}{data?.truncated&&<p>Showing up to 500 templates or the available page. The account may contain more.</p>}{data?.templates?.length===0&&<p>No templates found in the connected account.</p>}{data?.templates?.map((t:any)=><article className="dash-panel" key={t.name+':'+t.language}><h4>{t.name}</h4><p>{t.language} · {t.category} · {t.status}</p><p style={{whiteSpace:'pre-wrap'}}>{t.body}</p><small>{t.sendable?'Available for manual sending':t.unsupported?'Listed for inspection; sending templates with media, named variables or buttons is not supported.':'Not approved for sending'} · {t.parameterCount} body variables</small></article>)}</section>;
+}

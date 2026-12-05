@@ -20,7 +20,7 @@ After push and a Ready production deployment, open each public URL while signed 
 
 ## Video evidence is still pending
 
-The successful old-app WhatsApp tests do not establish that the dedicated SaaS app is ready. Verify actual messaging and template-management capabilities through this new app, then record the evidence Meta asks for. The current client connection feature checks approved templates; it does not implement creating templates. Do not record a fabricated or simulated production success or claim this capability is finished merely because the local signup/inbox tests passed. Follow the current instructions shown for each requested permission in this app's review panel.
+The successful old-app WhatsApp tests do not establish that the dedicated SaaS app is ready. Verify actual messaging and template-management capabilities through this new app, then record the evidence Meta asks for. The client connection checks compatible automation templates, the WhatsApp templates page lists templates from Graph API, and the inbox can send supported approved templates. Creating templates is not implemented. Do not record a fabricated or simulated production success or claim this capability is finished merely because the local signup/inbox tests passed. Follow the current instructions shown for each requested permission in this app's review panel.
 
 
 ## Reviewer instructions draft — current UnityHome functionality
@@ -36,7 +36,7 @@ Use these instructions only after testing the provided reviewer login. Enter the
 
 Messaging permission description draft: UnityHome allows authorized property agency staff to receive customer WhatsApp messages and reply inside their own workspace. Each agency connects its business number through Meta Embedded Signup. The messaging permission is used to send staff replies within the customer-service window and, when enabled and approved, inquiry acknowledgements, site-visit confirmations and follow-ups to contacts with applicable consent. Access is scoped to the agency; client tokens stay encrypted on the server.
 
-Management permission description draft: UnityHome uses this permission to verify the agency's authorized WhatsApp account and phone number, inspect compatible message templates and subscribe the app to that account's webhooks during onboarding. Describe only the capabilities demonstrated by the submitted recording. The current product does not have template creation, editing or deletion controls.
+Management permission description draft: UnityHome uses this permission to verify the agency's authorized WhatsApp account and phone number, inspect compatible message templates and subscribe the app to that account's webhooks during onboarding. Describe only the capabilities demonstrated by the submitted recording. The current product lists account templates and sends supported approved templates from the inbox; it does not have template creation, editing or deletion controls.
 
 ### Recording checklist
 
@@ -44,3 +44,6 @@ Management permission description draft: UnityHome uses this permission to verif
 - Management: follow the exact instructions currently displayed by Meta. The operator's panel asks for a separate recording of template creation. A Manager-only recording or template-list refresh must not be presented as template creation through UnityHome. This requirement remains open until the applicable flow and evidence are implemented or Meta confirms alternative evidence is accepted.
 - Show actual connected-account IDs where needed, without recording credentials. Do not use the Notifications app's old delivery as proof for SaaS Messaging.
 - Complete the remaining Data handling and Reviewer instructions questions based on actual operations. Meta publication, business verification and permission approval are separate states.
+
+
+For the current reviewer account script, final URLs, manual-template workflow and required configuration, use [REVIEWER-SETUP.md](REVIEWER-SETUP.md). Do not submit older instructions that omit the supported manual template sends.

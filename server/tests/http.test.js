@@ -13,7 +13,7 @@ test('health works before a MongoDB connection is established',async()=>{const r
 test('Meta privacy and deletion pages are public HTML without login, JavaScript or database startup',async()=>{
  const instance=createApp({serveClient:false,prepareDatabase:()=>assert.fail('Policy pages must not need a database')}).listen(0,'127.0.0.1');await once(instance,'listening');
  try{const origin='http://127.0.0.1:'+instance.address().port;
-  for(const route of ['/privacy','/data-deletion']){const r=await fetch(origin+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);assert.equal(r.headers.get('set-cookie'),null);const body=await r.text();assert(body.includes('hello@unitywebworks.com'));assert(body.includes('UnityWebWorks SaaS Messaging'));assert(!body.includes('<script'));}
+  for(const route of ['/privacy','/data-deletion','/terms']){const r=await fetch(origin+route);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);assert.equal(r.headers.get('set-cookie'),null);const body=await r.text();assert(body.includes('hello@unitywebworks.com'));assert(body.includes('UnityWebWorks SaaS Messaging'));assert(!body.includes('<script'));}
   const icon=await fetch(origin+'/app-icon.png');assert.equal(icon.status,200);assert.match(icon.headers.get('content-type'),/image\/png/);const bytes=Buffer.from(await icon.arrayBuffer());assert.equal(bytes.readUInt32BE(16),1024);assert.equal(bytes.readUInt32BE(20),1024);assert(bytes.length<5*1024*1024);
  }finally{instance.closeAllConnections();await new Promise(r=>instance.close(r));}
 });

@@ -13,12 +13,13 @@ import assistantRoutes from './routes/assistant.js';
 import automationRoutes from './routes/automation.js';
 import {createWhatsAppWebhook} from './automation/whatsapp-webhook.js';
 import whatsappRoutes from './routes/whatsapp.js';
-import {privacyHTML,deletionHTML} from './legal.js';
+import {privacyHTML,deletionHTML,termsHTML} from './legal.js';
 export function createApp({prepareDatabase=null,serveClient=true,trustProxy=false}={}){
  const isWebhookPath=path=>/^\/whatsapp\/webhook\/?$/.test(path);
  const app=express();app.disable('x-powered-by');if(trustProxy!==false)app.set('trust proxy',trustProxy);
  app.use(helmet({crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'",'https://connect.facebook.net'],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com'],imgSrc:["'self'",'data:','blob:'],connectSrc:["'self'",'https://graph.facebook.com','https://www.facebook.com'],frameSrc:['https://www.facebook.com','https://web.facebook.com','https://business.facebook.com','https://staticxx.facebook.com'],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:config.nodeEnv==='production'?[]:null}}}));
  app.use(cors({credentials:true,origin(origin,callback){if(!origin||allowedOrigins.has(origin))return callback(null,true);callback(Object.assign(new Error('Origin not allowed'),{status:403}))}}));
+ app.get('/terms',(req,res)=>res.set('Cache-Control','public, max-age=600').type('html').send(termsHTML));
  app.get('/privacy',(req,res)=>res.set('Cache-Control','public, max-age=600').type('html').send(privacyHTML));
  app.get('/data-deletion',(req,res)=>res.set('Cache-Control','public, max-age=600').type('html').send(deletionHTML));
  app.get('/app-icon.svg',(req,res)=>res.sendFile(fileURLToPath(new URL('../public/app-icon.svg',import.meta.url))));

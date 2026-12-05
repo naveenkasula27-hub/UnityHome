@@ -7,6 +7,7 @@ import {Lead,AutomationEvent} from '../models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
 import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,inboxRepliesEnabled,inspectWebhookSubscription,clientMessageBody} from '../whatsapp/provider.js';
 import {automationConfig,phoneDigits} from '../automation/contract.js';
+import {listTemplates,approvedTemplate} from '../whatsapp/templates.js';
 const router=Router();
 router.use(optionalAuth,requireAuth,requireStaff,requireDatabase);
 const limited=rateLimit({windowMs:60000,limit:20,standardHeaders:'draft-8',legacyHeaders:false});
@@ -76,6 +77,21 @@ router.post('/signup/finish',requireManager,limited,async(req,res)=>{
   return res.status(status).json({error:'WhatsApp setup failed while '+stages[stage]+(metaCode===undefined?'.':(' (Meta code '+metaCode+').'))+' The connection is not confirmed. Share this step and code with your administrator before retrying.',stage,...(metaCode===undefined?{}:{metaCode})});
  }
 });
+router.get('/templates',limited,async(req,res)=>{
+ const account=await connectedAccount(req.user.agency,{forSending:false});
+ if(!account)return res.status(503).json({error:'Client connections are not enabled.'});
+ res.json(await listTemplates(account));
+});
+router.post('/conversations',requireManager,limited,async(req,res)=>{
+ if(req.body.consent!==true)return res.status(400).json({error:'Confirm this contact opted in to WhatsApp messages.'});
+ let phone;try{phone=phoneDigits(String(req.body.phone||''));}catch{return res.status(400).json({error:'Enter a phone number with country code.'});}
+ const settings=automationConfig();
+ if(settings.mode==='test'&&phone!==phoneDigits(settings.testPhone))return res.status(409).json({error:'Only the configured test phone can receive messages in test mode.'});
+ const id=hash(String(req.user.agency)+':contact:'+phone);
+ const c=await WhatsAppConversation.findOneAndUpdate({_id:id,agency:req.user.agency},{$setOnInsert:{agency:req.user.agency,phone,name:String(req.body.name||phone).trim().slice(0,100),optedOut:false}},{upsert:true,returnDocument:'after'});
+ if(c.optedOut)return res.status(409).json({error:'This contact opted out. Creating a conversation does not restore consent.'});
+ res.json({id:'chat:'+id});
+});
 router.get('/conversations',async(req,res)=>{
  const leads=await Lead.find({agency:req.user.agency,...(req.user.role==='agent'?{$or:[{assignedTo:req.user._id},{assignedTo:null}]}:{})}).sort({updatedAt:-1}).limit(100).select('name phone propertyName reference stage consent updatedAt').lean();
  const direct=await WhatsAppConversation.find({agency:req.user.agency}).sort({updatedAt:-1}).limit(100).lean();
@@ -89,19 +105,25 @@ router.get('/conversations/:id',async(req,res)=>{
  const windowOpen=!!inbound&&Date.now()-new Date(inbound.at).getTime()<86400000;
  const connection=await WhatsAppConnection.findOne({agency:req.user.agency});
  const needsReview=messages.some(m=>m.direction==='outbound'&&['sending','unknown'].includes(m.status));
- res.json({lead:{id:String(lead._id),name:lead.name,reference:lead.reference,propertyName:lead.propertyName,consent:lead.consent,communicationPreference:lead.communicationPreference},needsReview,canReply:!needsReview&&windowOpen&&lead.consent&&lead.communicationPreference!=='email'&&connection?.status==='connected'&&inboxRepliesEnabled(),repliesEnabled:inboxRepliesEnabled(),windowClosesAt:inbound?new Date(new Date(inbound.at).getTime()+86400000):null,connectionStatus:connection?.status||'not_connected',messages:[...messages.map(m=>({id:m._id,direction:m.direction,text:m.text,status:m.status,error:m.errorMessage||'',at:m.at})),...updates.filter(e=>e.payload?.communication_preference!=='email').map(e=>({id:String(e._id),direction:'outbound',text:e.eventType.replaceAll('_',' ')+': '+e.payload?.property_name,status:e.channels?.whatsapp?.deliveryStatus||e.channels?.whatsapp?.status||e.status,at:e.createdAt}))].sort((a,b)=>new Date(a.at)-new Date(b.at))});
+ res.json({lead:{id:String(lead._id),name:lead.name,reference:lead.reference,propertyName:lead.propertyName,consent:lead.consent,communicationPreference:lead.communicationPreference},needsReview,canSendTemplate:!needsReview&&lead.consent&&lead.communicationPreference!=='email'&&connection?.status==='connected'&&inboxRepliesEnabled(),canReply:!needsReview&&windowOpen&&lead.consent&&lead.communicationPreference!=='email'&&connection?.status==='connected'&&inboxRepliesEnabled(),repliesEnabled:inboxRepliesEnabled(),windowClosesAt:inbound?new Date(new Date(inbound.at).getTime()+86400000):null,connectionStatus:connection?.status||'not_connected',messages:[...messages.map(m=>({id:m._id,direction:m.direction,text:m.text,status:m.status,error:m.errorMessage||'',at:m.at})),...updates.filter(e=>e.payload?.communication_preference!=='email').map(e=>({id:String(e._id),direction:'outbound',text:e.eventType.replaceAll('_',' ')+': '+e.payload?.property_name,status:e.channels?.whatsapp?.deliveryStatus||e.channels?.whatsapp?.status||e.status,at:e.createdAt}))].sort((a,b)=>new Date(a.at)-new Date(b.at))});
 });
 router.post('/conversations/:id/send',limited,async(req,res)=>{
  const lead=await ownedLead(req,req.params.id);if(!lead)return res.status(404).json({error:'Conversation not found.'});
- const {text,requestId}=req.body;
- if(typeof text!=='string'||!text.trim()||text.length>4096||!/^[a-f0-9-]{36}$/i.test(requestId||''))return res.status(400).json({error:'Enter a message of 1–4096 characters.'});
+ let {text,requestId}=req.body;
+ const templateInput=req.body.template;
+ if(templateInput!==undefined&&(!/^[a-f0-9-]{36}$/i.test(requestId||'')||!templateInput||typeof templateInput!=='object'))return res.status(400).json({error:'Select a template and a valid send identifier.'});
+ if(templateInput===undefined&&(typeof text!=='string'||!text.trim()||text.length>4096||!/^[a-f0-9-]{36}$/i.test(requestId||'')))return res.status(400).json({error:'Enter a message of 1–4096 characters.'});
  if(!lead.consent)return res.status(409).json({error:'This customer has not consented to messages, or has opted out.'});
  if(lead.communicationPreference==='email')return res.status(409).json({error:'This customer selected email updates. Their WhatsApp preference must be confirmed before replying here.'});
+ if(templateInput===undefined){
  const latest=await WhatsAppMessage.findOne({agency:req.user.agency,...threadScope(lead),direction:'inbound'}).sort({at:-1});
  if(!latest||Date.now()-latest.at.getTime()>=86400000)return res.status(409).json({error:'The 24-hour reply window is closed. Send an approved inquiry or follow-up template instead.'});
+ }
  const settings=automationConfig(),to=phoneDigits(lead.phone);
  if(settings.mode==='test'&&to!==phoneDigits(settings.testPhone))return res.status(409).json({error:'Only the configured test phone can receive messages in test mode.'});
  const account=await connectedAccount(req.user.agency,{forReply:true});if(!account)return res.status(503).json({error:'WhatsApp inbox replies are paused.'});
+ const selected=templateInput===undefined?null:await approvedTemplate(account,templateInput);
+ if(selected)text=selected.text;
  const id=hash(String(req.user.agency)+':'+requestId);
  const previous=await WhatsAppMessage.findById(id);if(previous){if(String(previous.conversation||previous.lead)!==String(lead._id)||previous.text!==text.trim())return res.status(409).json({error:'This send identifier was already used for a different message.'});return res.json({status:previous.status,id});}
  const lock=threadLease(lead);
@@ -109,7 +131,7 @@ router.post('/conversations/:id/send',limited,async(req,res)=>{
  if(!lease.matchedCount)return res.status(409).json({error:'A message is sending or needs review. Wait for its delivery update before sending again.'});
  try{await WhatsAppMessage.create({_id:id,agency:req.user.agency,...threadScope(lead),direction:'outbound',text:text.trim(),status:'sending',at:new Date()});}catch(e){await lock.model.updateOne({_id:lead._id,[lock.field]:id},{$unset:{[lock.field]:1}});if(e.code===11000)return res.status(409).json({error:'This send is already in progress.'});throw e;}
  let result;
- try{const data=await graph(account.connection.phoneNumberId+'/messages',{token:account.token,body:clientMessageBody({messaging_product:'whatsapp',to,type:'text',text:{body:text.trim(),preview_url:false},biz_opaque_callback_data:'inbox:'+id},account.connection)});const providerId=data.messages?.[0]?.id;if(!providerId)throw Object.assign(Error('No message identifier returned. Review before resending.'),{uncertain:true});result={status:'accepted',providerId};}
+ try{const data=await graph(account.connection.phoneNumberId+'/messages',{token:account.token,body:clientMessageBody({messaging_product:'whatsapp',to,...(selected?{type:'template',template:selected.template}:{type:'text',text:{body:text.trim(),preview_url:false}}),biz_opaque_callback_data:'inbox:'+id},account.connection)});const providerId=data.messages?.[0]?.id;if(!providerId)throw Object.assign(Error('No message identifier returned. Review before resending.'),{uncertain:true});result={status:'accepted',providerId};}
  catch(e){result={status:e.uncertain?'unknown':'failed',errorMessage:e.message,errorCode:e.metaCode};if(e.metaCode===190)await WhatsAppConnection.updateOne({agency:req.user.agency},{$set:{status:'reconnect_required',lastError:'Meta authorization expired. Reconnect WhatsApp.'}});}
  await WhatsAppMessage.updateOne({_id:id,status:'sending'},{$set:result});if(result.status!=='unknown')await lock.model.updateOne({_id:lead._id,[lock.field]:id},{$unset:{[lock.field]:1}});res.json({id,...result});
 });

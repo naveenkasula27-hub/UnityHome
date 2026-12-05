@@ -23,6 +23,12 @@
   },
   "rewrites": [
     {
+      "source": "/terms",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
       "source": "/privacy",
       "destination": {
         "service": "server"
