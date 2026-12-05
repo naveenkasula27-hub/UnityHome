@@ -7,10 +7,10 @@ import {createApp} from '../src/app.js';
 import {User,Lead} from '../src/models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../src/whatsapp/models.js';
 import {recordDirectMessage} from '../src/whatsapp/inbound.js';
-import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig,connectedAccount,inspectWebhookSubscription} from '../src/whatsapp/provider.js';
+import {encryptToken,decryptToken,publicConnection,graph,compatibleTemplate,platformConfig,connectedAccount,inspectWebhookSubscription,inboxRepliesEnabled} from '../src/whatsapp/provider.js';
 const originalKey=process.env.WHATSAPP_CREDENTIAL_KEY;
 const originalEnabled=process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED,originalPhone=process.env.AUTOMATION_TEST_PHONE;
-const platformEnv=['WHATSAPP_PLATFORM_VERIFIED','WHATSAPP_PLATFORM_APP_ID','WHATSAPP_SIGNUP_CONFIG_ID','WHATSAPP_WEBHOOK_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN','WHATSAPP_CLIENT_SIGNUP_ENABLED'];
+const platformEnv=['WHATSAPP_PLATFORM_VERIFIED','WHATSAPP_PLATFORM_APP_ID','WHATSAPP_SIGNUP_CONFIG_ID','WHATSAPP_WEBHOOK_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN','WHATSAPP_CLIENT_SIGNUP_ENABLED','WHATSAPP_INBOX_REPLIES_ENABLED'];
 const originalPlatform=platformEnv.map(k=>process.env[k]);
 afterEach(()=>{mock.restoreAll();if(originalKey===undefined)delete process.env.WHATSAPP_CREDENTIAL_KEY;else process.env.WHATSAPP_CREDENTIAL_KEY=originalKey;for(const [key,value]of [['WHATSAPP_CLIENT_CONNECTIONS_ENABLED',originalEnabled],['AUTOMATION_TEST_PHONE',originalPhone],...platformEnv.map((k,i)=>[k,originalPlatform[i]])])value===undefined?delete process.env[key]:process.env[key]=value;});
 
@@ -27,6 +27,21 @@ test('public connection state never exposes credentials, nonce or app secret',()
  const state=publicConnection({status:'connected',token:'private-token',signupNonce:'private-nonce',phoneNumberId:'123'});
  assert(!JSON.stringify(state).includes('private'));
  assert(!JSON.stringify(platformConfig()).includes(process.env.WHATSAPP_WEBHOOK_APP_SECRET||'this-is-not-a-secret'));
+});
+
+test('inbox reply control is independent of automation and preserves the global switch',async()=>{
+ process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
+ delete process.env.WHATSAPP_INBOX_REPLIES_ENABLED;
+ mock.method(WhatsAppConnection,'findOne',()=>assert.fail('Paused replies must not read a token'));
+ assert.equal(inboxRepliesEnabled(),false);
+ assert.equal(await connectedAccount('agency-a',{forReply:true}),null);
+ process.env.WHATSAPP_INBOX_REPLIES_ENABLED='true';
+ assert.equal(inboxRepliesEnabled(),true);
+ assert.equal(platformConfig().messagingEnabled,false);
+ assert.equal(await connectedAccount('agency-a'),null);
+ process.env.WHATSAPP_INBOX_REPLIES_ENABLED='false';
+ process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';
+ assert.equal(inboxRepliesEnabled(),true);
 });
 
 test('signup-only activation allows account inspection but blocks sending credentials',async()=>{
@@ -106,7 +121,7 @@ test('a held conversation send lease prevents a second send before a provider ca
 });
 
 test('an inbox reply sends with the authorized agency Messaging account and no credential leak',async()=>{
- process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';process.env.AUTOMATION_TEST_PHONE='+919999999999';
+ process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';process.env.WHATSAPP_INBOX_REPLIES_ENABLED='true';process.env.AUTOMATION_TEST_PHONE='+919999999999';
  mock.method(Lead,'findOne',async()=>({_id:'b'.repeat(24),consent:true,phone:'+919999999999'}));
  mock.method(WhatsAppMessage,'findOne',()=>({sort:async()=>({at:new Date()})}));
  mock.method(WhatsAppMessage,'findById',async()=>null);
@@ -151,7 +166,7 @@ test('direct conversation IDs cannot be used to read a different agency conversa
 });
 function activatePlatform(){
  process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='true';process.env.WHATSAPP_CREDENTIAL_KEY='a'.repeat(64);
- for(const [key,value]of platformEnv.map((k,i)=>[k,['true','123456789','987654321','s'.repeat(32),'v'.repeat(40),'false'][i]]))process.env[key]=value;
+ for(const [key,value]of platformEnv.map((k,i)=>[k,['true','123456789','987654321','s'.repeat(32),'v'.repeat(40),'false','false'][i]]))process.env[key]=value;
 }
 
 test('webhook subscription check is read-only, agency-scoped and never returns tokens or other apps',async()=>{

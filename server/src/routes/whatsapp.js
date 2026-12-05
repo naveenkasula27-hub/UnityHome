@@ -5,7 +5,7 @@ import {rateLimit} from 'express-rate-limit';
 import {optionalAuth,requireAuth,requireStaff,requireManager,requireDatabase} from '../middleware/auth.js';
 import {Lead,AutomationEvent} from '../models/index.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
-import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,clientMessagingEnabled,inspectWebhookSubscription,clientMessageBody} from '../whatsapp/provider.js';
+import {platformConfig,publicConnection,hash,graph,verifyAssets,encryptToken,connectedAccount,inboxRepliesEnabled,inspectWebhookSubscription,clientMessageBody} from '../whatsapp/provider.js';
 import {automationConfig,phoneDigits} from '../automation/contract.js';
 const router=Router();
 router.use(optionalAuth,requireAuth,requireStaff,requireDatabase);
@@ -89,7 +89,7 @@ router.get('/conversations/:id',async(req,res)=>{
  const windowOpen=!!inbound&&Date.now()-new Date(inbound.at).getTime()<86400000;
  const connection=await WhatsAppConnection.findOne({agency:req.user.agency});
  const needsReview=messages.some(m=>m.direction==='outbound'&&['sending','unknown'].includes(m.status));
- res.json({lead:{id:String(lead._id),name:lead.name,reference:lead.reference,propertyName:lead.propertyName,consent:lead.consent,communicationPreference:lead.communicationPreference},needsReview,canReply:!needsReview&&windowOpen&&lead.consent&&lead.communicationPreference!=='email'&&connection?.status==='connected'&&clientMessagingEnabled(),windowClosesAt:inbound?new Date(new Date(inbound.at).getTime()+86400000):null,connectionStatus:connection?.status||'not_connected',messages:[...messages.map(m=>({id:m._id,direction:m.direction,text:m.text,status:m.status,error:m.errorMessage||'',at:m.at})),...updates.filter(e=>e.payload?.communication_preference!=='email').map(e=>({id:String(e._id),direction:'outbound',text:e.eventType.replaceAll('_',' ')+': '+e.payload?.property_name,status:e.channels?.whatsapp?.deliveryStatus||e.channels?.whatsapp?.status||e.status,at:e.createdAt}))].sort((a,b)=>new Date(a.at)-new Date(b.at))});
+ res.json({lead:{id:String(lead._id),name:lead.name,reference:lead.reference,propertyName:lead.propertyName,consent:lead.consent,communicationPreference:lead.communicationPreference},needsReview,canReply:!needsReview&&windowOpen&&lead.consent&&lead.communicationPreference!=='email'&&connection?.status==='connected'&&inboxRepliesEnabled(),repliesEnabled:inboxRepliesEnabled(),windowClosesAt:inbound?new Date(new Date(inbound.at).getTime()+86400000):null,connectionStatus:connection?.status||'not_connected',messages:[...messages.map(m=>({id:m._id,direction:m.direction,text:m.text,status:m.status,error:m.errorMessage||'',at:m.at})),...updates.filter(e=>e.payload?.communication_preference!=='email').map(e=>({id:String(e._id),direction:'outbound',text:e.eventType.replaceAll('_',' ')+': '+e.payload?.property_name,status:e.channels?.whatsapp?.deliveryStatus||e.channels?.whatsapp?.status||e.status,at:e.createdAt}))].sort((a,b)=>new Date(a.at)-new Date(b.at))});
 });
 router.post('/conversations/:id/send',limited,async(req,res)=>{
  const lead=await ownedLead(req,req.params.id);if(!lead)return res.status(404).json({error:'Conversation not found.'});
@@ -101,7 +101,7 @@ router.post('/conversations/:id/send',limited,async(req,res)=>{
  if(!latest||Date.now()-latest.at.getTime()>=86400000)return res.status(409).json({error:'The 24-hour reply window is closed. Send an approved inquiry or follow-up template instead.'});
  const settings=automationConfig(),to=phoneDigits(lead.phone);
  if(settings.mode==='test'&&to!==phoneDigits(settings.testPhone))return res.status(409).json({error:'Only the configured test phone can receive messages in test mode.'});
- const account=await connectedAccount(req.user.agency);if(!account)return res.status(503).json({error:'Client WhatsApp messaging is not enabled.'});
+ const account=await connectedAccount(req.user.agency,{forReply:true});if(!account)return res.status(503).json({error:'WhatsApp inbox replies are paused.'});
  const id=hash(String(req.user.agency)+':'+requestId);
  const previous=await WhatsAppMessage.findById(id);if(previous){if(String(previous.conversation||previous.lead)!==String(lead._id)||previous.text!==text.trim())return res.status(409).json({error:'This send identifier was already used for a different message.'});return res.json({status:previous.status,id});}
  const lock=threadLease(lead);

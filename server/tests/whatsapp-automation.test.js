@@ -5,8 +5,8 @@ import {AutomationEvent,Lead} from '../src/models/index.js';
 import {WhatsAppConnection} from '../src/whatsapp/models.js';
 import {encryptToken} from '../src/whatsapp/provider.js';
 import {automationConfig,eventSnapshot} from '../src/automation/contract.js';
-const original={enabled:process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED,key:process.env.WHATSAPP_CREDENTIAL_KEY,signup:process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED};
-afterEach(()=>{mock.restoreAll();for(const [name,value]of [['WHATSAPP_CLIENT_CONNECTIONS_ENABLED',original.enabled],['WHATSAPP_CREDENTIAL_KEY',original.key],['WHATSAPP_CLIENT_SIGNUP_ENABLED',original.signup]])value===undefined?delete process.env[name]:process.env[name]=value;});
+const original={replies:process.env.WHATSAPP_INBOX_REPLIES_ENABLED,enabled:process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED,key:process.env.WHATSAPP_CREDENTIAL_KEY,signup:process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED};
+afterEach(()=>{mock.restoreAll();for(const [name,value]of [['WHATSAPP_INBOX_REPLIES_ENABLED',original.replies],['WHATSAPP_CLIENT_CONNECTIONS_ENABLED',original.enabled],['WHATSAPP_CREDENTIAL_KEY',original.key],['WHATSAPP_CLIENT_SIGNUP_ENABLED',original.signup]])value===undefined?delete process.env[name]:process.env[name]=value;});
 const lead={_id:'lead',name:'Buyer',phone:'+919999999999',email:'buyer@example.test',reference:'UH-1234ABCD',propertyName:'Test property',consent:true,communicationPreference:'both',stage:'New'};
 const settings=automationConfig({AUTOMATION_ENABLED:'true',N8N_WEBHOOK_URL:'https://engine.example/webhook/events',N8N_WEBHOOK_SECRET:'s'.repeat(40),N8N_TEMPLATE_LANGUAGE:'en',AUTOMATION_TEST_PHONE:lead.phone,AUTOMATION_TEST_EMAIL:lead.email});
 function fixture({connected=true,approved=true}={}){
@@ -21,9 +21,9 @@ function fixture({connected=true,approved=true}={}){
 }
 const emails={customer_email:{status:'accepted',provider_id:'email-c'},owner_email:{status:'accepted',provider_id:'email-o'},whatsapp:{status:'skipped'}};
 
-test('signup-only testing preserves the existing n8n WhatsApp sender',async()=>{
+test('inbox-reply testing preserves the existing n8n WhatsApp sender',async()=>{
  const {updates}=fixture();
- process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';
+ process.env.WHATSAPP_CLIENT_SIGNUP_ENABLED='true';process.env.WHATSAPP_CLIENT_CONNECTIONS_ENABLED='false';process.env.WHATSAPP_INBOX_REPLIES_ENABLED='true';
  mock.method(WhatsAppConnection,'findOne',()=>assert.fail('Existing sender must not read a client token'));
  let calls=0;
  await dispatchOne('event',{settings:{...settings,messagingAccountId:'111111111'},fetcher:async(url,options)=>{
