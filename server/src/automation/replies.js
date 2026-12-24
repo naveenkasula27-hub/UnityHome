@@ -29,8 +29,29 @@ export async function resolveReply(body,agency=null){
   return lead;
 }
 
+// A customer who simply types (no long-press reply, no UH- reference) belongs with their
+// latest property enquiry, so one customer has one conversation with the details beside it.
+// Same reading of a lead's phone as the Hub's sender check: 10-digit numbers are Indian.
+const leadDigits=value=>{const d=String(value||'').replace(/\D/g,'').replace(/^0+/,'');return d.length===10?'91'+d:d};
+export async function latestLeadForPhone(phone,agency){
+  if(!agency)return null;
+  const wanted=leadDigits(phone);
+  const leads=await Lead.find({agency}).select('phone updatedAt createdAt').lean();
+  let best=null;
+  for(const lead of leads){
+    if(leadDigits(lead.phone)!==wanted)continue;
+    const at=new Date(lead.updatedAt||lead.createdAt||0).getTime();
+    if(!best||at>best.at)best={id:lead._id,at};
+  }
+  return best?Lead.findById(best.id):null;
+}
+
 export async function recordReply(body,agency){
-  const lead=await resolveReply(body,agency);
+  let lead=await resolveReply(body,agency);
+  if(!lead&&agency){
+    let phone;try{phone=phoneDigits(body?.phone)}catch{phone=null;}
+    if(phone&&typeof body?.id==='string'&&body.id&&body.id.length<=300)lead=await latestLeadForPhone(phone,agency);
+  }
   if(!lead)return {matched:false};
   const text=typeof body.text==='string'?body.text.trim().slice(0,4000):'';
   const seconds=Number(body.timestamp);

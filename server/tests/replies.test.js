@@ -39,6 +39,20 @@ test('a truncated routing search cannot claim that a lead is unique',async()=>{
  fixture(Array.from({length:20},()=>({lead:'lead',payload:{customer_phone:body.phone}})));
  assert.equal(await resolveReply(body,'agency'),null);
 });
+test('a plain message from a booked customer joins their most recent enquiry',async()=>{
+ const updates=fixture();
+ mock.method(Lead,'find',query=>({select:()=>({lean:async()=>[
+  {_id:'old',phone:'+91 99999 99999',updatedAt:new Date('2026-12-01')},
+  {_id:'new',phone:'9999999999',updatedAt:new Date('2026-12-24')},
+  {_id:'other',phone:'+91 88888 88888',updatedAt:new Date('2026-12-25')},
+ ]})}));
+ const found=[];mock.method(Lead,'findById',async id=>{found.push(id);return {_id:id,phone:'+919999999999',agency:'agency'};});
+ assert.deepEqual(await recordReply({...body,reply_to:''},'agency'),{matched:true,stored:true});
+ assert.equal(found.at(-1),'new');
+ assert.equal(updates.find(x=>x.query).query._id,'new');
+ // Nobody with this phone: it stays an unmatched direct chat.
+ assert.deepEqual(await recordReply({...body,reply_to:'',phone:'917777777777'},'agency'),{matched:false});
+});
 test('reply routing requires an explicit agency and enforces it on the lead lookup',async()=>{
  const updates=fixture();assert.equal(await resolveReply(body),null);
  assert.equal(await resolveReply(body,'different-agency'),null);
