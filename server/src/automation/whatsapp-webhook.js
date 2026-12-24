@@ -4,7 +4,7 @@ import {recordStatuses} from './delivery.js';
 import {recordReply} from './replies.js';
 import {WhatsAppConnection,WhatsAppMessage,WhatsAppConversation} from '../whatsapp/models.js';
 import {clientConnectionsEnabled} from '../whatsapp/provider.js';
-import {Lead} from '../models/index.js';
+import {Lead,AutomationEvent} from '../models/index.js';
 import {recordDirectMessage} from '../whatsapp/inbound.js';
 
 const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
@@ -26,6 +26,35 @@ export function webhookConfig(env=process.env){
 export function validSignature(raw,signature,secret){
   if(!Buffer.isBuffer(raw)||secret.length<16||!/^sha256=[a-f0-9]{64}$/i.test(signature||''))return false;
   return timingSafeEqual(createHmac('sha256',secret).update(raw).digest(),Buffer.from(signature.slice(7),'hex'));
+}
+
+// Asked by the UWW WhatsApp Hub, which receives every incoming message for the shared
+// UnityWebWorks number: "is this sender one of UnityHome's property customers?"
+// 'reply' = they replied to a UnityHome message; 'phone' = a lead has this phone.
+const leadDigits=value=>{const d=String(value||'').replace(/\D/g,'').replace(/^0+/,'');return d.length===10?'91'+d:d};
+export function createWhatsAppClaim({settings=()=>webhookConfig(),prepareDatabase=null}={}){
+  const router=Router();
+  router.post('/',async(req,res)=>{
+    const key=process.env.HUB_SHARED_SECRET||'';
+    if(key.length<32||!equal(String(req.headers['x-hub-key']||''),key))return res.status(401).json({error:'Rejected.'});
+    const phone=leadDigits(req.body?.phone),replyTo=String(req.body?.replyTo||'').slice(0,300);
+    const waba=String(req.body?.wabaId||''),number=String(req.body?.phoneNumberId||'');
+    if(!/^\d{8,15}$/.test(phone)||!/^\d{6,30}$/.test(waba)||!/^\d{6,30}$/.test(number))return res.json({claim:false});
+    if(prepareDatabase)await prepareDatabase();
+    let agency=settings().accounts.find(a=>a.waba===waba&&a.phone===number)?.agency;
+    if(clientConnectionsEnabled()){
+      const connection=await WhatsAppConnection.findOne({wabaId:waba,phoneNumberId:number,status:{$in:['connected','reconnect_required']}});
+      agency=connection?.agency;
+    }
+    if(!agency)return res.json({claim:false});
+    if(replyTo){
+      const sent=await WhatsAppMessage.exists({agency,providerId:replyTo,direction:'outbound'})||await AutomationEvent.exists({agency,'channels.whatsapp.providerId':replyTo});
+      if(sent)return res.json({claim:'reply'});
+    }
+    const leads=await Lead.find({agency}).select('phone').lean();
+    return res.json({claim:leads.some(l=>leadDigits(l.phone)===phone)?'phone':false});
+  });
+  return router;
 }
 
 export function createWhatsAppWebhook({settings=()=>webhookConfig(),prepareDatabase=null,statuses=recordStatuses,reply=recordReply}={}){
