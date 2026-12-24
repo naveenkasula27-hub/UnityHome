@@ -51,8 +51,11 @@ export function createWhatsAppClaim({settings=()=>webhookConfig(),prepareDatabas
       const sent=await WhatsAppMessage.exists({agency,providerId:replyTo,direction:'outbound'})||await AutomationEvent.exists({agency,'channels.whatsapp.providerId':replyTo});
       if(sent)return res.json({claim:'reply'});
     }
-    const leads=await Lead.find({agency}).select('phone').lean();
-    return res.json({claim:leads.some(l=>leadDigits(l.phone)===phone)?'phone':false});
+    // 'at' lets the Hub prefer whichever product dealt with this person last.
+    const leads=(await Lead.find({agency}).select('phone updatedAt').lean()).filter(l=>leadDigits(l.phone)===phone);
+    if(!leads.length)return res.json({claim:false});
+    const at=new Date(Math.max(...leads.map(l=>new Date(l.updatedAt||0).getTime())));
+    return res.json({claim:'phone',at:at.toISOString()});
   });
   return router;
 }
